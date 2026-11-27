@@ -4,6 +4,7 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
+import { addMissingBuiltinParts } from './catalogRepo';
 import { config } from './config';
 import { createPool } from './db';
 
@@ -32,6 +33,10 @@ export function startServer() {
     if (lan.length) console.log(`  ほかの PC からは: ${lan.join('  ')}`);
     console.log(`  データベース: ${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`);
     console.log('  止めるときは、この画面で Ctrl+C を押す');
+    // プログラムに足された組み込みパーツを、今あるデータベースにも追加する
+    addMissingBuiltinParts(db)
+      .then((n) => n > 0 && console.log(`  組み込みパーツを ${n} 個、データベースに追加しました`))
+      .catch((e: Error) => console.error(`  組み込みパーツの追加に失敗しました: ${e.message}`));
     if (process.env.OPEN_BROWSER === 'true' && process.platform === 'win32') exec(`start "" "${url}"`);
   };
   const server = config.host ? app.listen(config.port, config.host, onListen) : app.listen(config.port, onListen);

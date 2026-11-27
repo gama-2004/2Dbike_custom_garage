@@ -1,6 +1,7 @@
 /* カタログ(車両・部位・パーツ・塗装・制約・プリセット)と仕様の読み書き */
 import type { CatalogConstraint, CatalogJson, CatalogVehicle, PartDefinition } from '../../web/src/catalog/definition';
 import { RE, validatePartDefinition } from '../../web/src/catalog/definition';
+import { builtinCatalog } from '../../web/src/catalog/fromCatalog';
 import type { Spec } from '../../web/src/catalog/types';
 import { exec, one, rows, type Conn } from './db';
 import { HttpError, badRequest, notFound } from './errors';
@@ -243,6 +244,29 @@ export async function saveCatalog(c: Conn, def: CatalogJson, overwrite = false):
     const specId = await writeSpec(c, ids, { ...def.defaultSpec, ...p.spec }, def.defaultSpec);
     await exec(c, 'INSERT INTO T_presets (vehicle_id, name, spec_id, sort_order) VALUES (?, ?, ?, ?)', [vehicleId, p.name, specId, i]);
   }
+}
+
+/**
+ * 組み込み車両(V001・V002)のパーツで、データベースにまだないものを追加する。追加した数を返す。
+ * 今あるパーツ(名前・価格の変更や、管理画面で足したもの)と保存済みの仕様には手を付けない。
+ */
+export async function addMissingBuiltinParts(c: Conn): Promise<number> {
+  let added = 0;
+  for (const r of ['supersport', 'american'] as const) {
+    const def = builtinCatalog(r);
+    const v = await one<{ vehicle_id: number; renderer: string }>(c, 'SELECT vehicle_id, renderer FROM T_vehicles WHERE vehicle_code = ?', [def.vehicle.code]);
+    if (!v || v.renderer !== r) continue;
+    for (const [i, slot] of def.slots.entries()) {
+      const found = await one<{ slot_id: number }>(c, 'SELECT slot_id FROM T_part_slots WHERE vehicle_id = ? AND slot_code = ?', [v.vehicle_id, slot.code]);
+      const slotId = found?.slot_id ?? await upsertSlot(c, v.vehicle_id, slot.code, slot.name, i);
+      for (const p of slot.parts) {
+        const res = await exec(c, 'INSERT IGNORE INTO T_parts (slot_id, part_code, name, weight_diff_kg, price_yen, svg_template) VALUES (?, ?, ?, ?, ?, ?)',
+          [slotId, p.code, p.name, p.weight_diff_kg, p.price_yen, p.svg]);
+        added += res.affectedRows;
+      }
+    }
+  }
+  return added;
 }
 
 /** パーツを追加する(パーツ追加 2-03)。追加後のカタログを返す */
