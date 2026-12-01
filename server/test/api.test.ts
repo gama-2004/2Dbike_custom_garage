@@ -10,7 +10,7 @@ import type { CatalogJson, PartDefinition } from '../../web/src/catalog/definiti
 import { BUILTIN, buildVehicle } from '../../web/src/catalog/fromCatalog';
 import { totalPrice } from '../../web/src/logic/price';
 import { createApp } from '../src/app';
-import { addMissingBuiltinParts } from '../src/catalogRepo';
+import { syncBuiltinParts } from '../src/catalogRepo';
 import { config } from '../src/config';
 import { createPool, exec, type Db } from '../src/db';
 import { initDatabase } from '../src/initDb';
@@ -50,19 +50,19 @@ describe.skipIf(!reachable)('API', () => {
     return agent;
   };
 
-  test('組み込みパーツの追加: DB にないパーツだけを足し、今あるパーツは変えない', async () => {
-    expect(await addMissingBuiltinParts(db)).toBe(0);
-    // 古いデータベースのつもりで、パーツを1つ消し、別のパーツの価格を変えておく
-    await exec(db, `DELETE p FROM T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id JOIN T_vehicles v ON v.vehicle_id = s.vehicle_id
-                     WHERE v.vehicle_code = 'V002' AND s.slot_code = 'engine' AND p.part_code = 'gunmetal'`);
+  test('組み込みパーツの反映: DB にないパーツを足し、組み込みパーツの価格を定義どおりに直す', async () => {
+    expect(await syncBuiltinParts(db)).toEqual({ added: 0, updated: 0 });
+    // 古いデータベースのつもりで、パーツを1つ消し、別のパーツの価格を古い値にしておく
+    const engineRow = `FROM T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id JOIN T_vehicles v ON v.vehicle_id = s.vehicle_id
+                        WHERE v.vehicle_code = 'V002' AND s.slot_code = 'engine'`;
+    await exec(db, `DELETE p ${engineRow} AND p.part_code = 'gunmetal'`);
     await exec(db, `UPDATE T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id JOIN T_vehicles v ON v.vehicle_id = s.vehicle_id
                      SET p.price_yen = 1 WHERE v.vehicle_code = 'V002' AND s.slot_code = 'engine' AND p.part_code = 'gold'`);
-    expect(await addMissingBuiltinParts(db)).toBe(1);
+    expect(await syncBuiltinParts(db)).toEqual({ added: 1, updated: 1 });
     const engine = ((await request(app).get('/api/vehicles/V002/catalog')).body as CatalogJson).slots.find((s) => s.code === 'engine')!;
     expect(engine.parts.map((p) => p.code)).toContain('gunmetal');
-    expect(engine.parts.find((p) => p.code === 'gold')!.price_yen).toBe(1);
-    await exec(db, `UPDATE T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id JOIN T_vehicles v ON v.vehicle_id = s.vehicle_id
-                     SET p.price_yen = 128000 WHERE v.vehicle_code = 'V002' AND s.slot_code = 'engine' AND p.part_code = 'gold'`);
+    expect(engine.parts.find((p) => p.code === 'gold')!.price_yen).toBe(BUILTIN.american.prices.engine.gold);
+    expect(await syncBuiltinParts(db)).toEqual({ added: 0, updated: 0 });
   });
 
   test('稼働確認', async () => {

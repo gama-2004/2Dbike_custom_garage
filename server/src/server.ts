@@ -4,7 +4,7 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
-import { addMissingBuiltinParts } from './catalogRepo';
+import { syncBuiltinParts } from './catalogRepo';
 import { config } from './config';
 import { createPool } from './db';
 
@@ -33,10 +33,13 @@ export function startServer() {
     if (lan.length) console.log(`  ほかの PC からは: ${lan.join('  ')}`);
     console.log(`  データベース: ${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`);
     console.log('  止めるときは、この画面で Ctrl+C を押す');
-    // プログラムに足された組み込みパーツを、今あるデータベースにも追加する
-    addMissingBuiltinParts(db)
-      .then((n) => n > 0 && console.log(`  組み込みパーツを ${n} 個、データベースに追加しました`))
-      .catch((e: Error) => console.error(`  組み込みパーツの追加に失敗しました: ${e.message}`));
+    // 組み込みパーツの追加や価格の変更を、今あるデータベースにも反映する
+    syncBuiltinParts(db)
+      .then(({ added, updated }) => {
+        if (added) console.log(`  組み込みパーツを ${added} 個、データベースに追加しました`);
+        if (updated) console.log(`  組み込みパーツ ${updated} 個の名前・重量・価格を更新しました`);
+      })
+      .catch((e: Error) => console.error(`  組み込みパーツの反映に失敗しました: ${e.message}`));
     if (process.env.OPEN_BROWSER === 'true' && process.platform === 'win32') exec(`start "" "${url}"`);
   };
   const server = config.host ? app.listen(config.port, config.host, onListen) : app.listen(config.port, onListen);

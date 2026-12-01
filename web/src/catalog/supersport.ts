@@ -103,15 +103,15 @@ export const supersport: Vehicle = {
   // 仮の参考価格(実在の製品価格ではない)
   prices: {
     cowl: { half: 38000, naked: 52000, winglet: 128000, carbon: 168000, rocket: 74000, tourer: 98000, bikini: 34800, duct: 88000, under: 56000 },
-    screen: { low: 9800, tall: 14800, mini: 8800, double: 16800, smoke: 12800, clear: 11800, iridium: 19800, spoiler: 15800, touring: 18800 },
+    screen: { low: 14800, tall: 19800, mini: 12800, double: 21800, smoke: 17800, clear: 16800, iridium: 24800, spoiler: 19800, touring: 22800 },
     light: { round: 28000, square: 26000, projector: 42000, quad: 48000, hex: 38000, eyebrow: 36000, yellow: 9800, hid: 24800, cyclops: 32000 },
     livery: { solid: 30000, stripe: 45000, racing: 68000, tricolor: 72000, checker: 64000, gradient: 58000, lightning: 62000, pinline: 28000, camo: 54000 },
     bar: { bar: 32000, clipup: 26800, clipdown: 24800, superbike: 29800, tracker: 34800, drag: 22800, miniape: 36800, conti: 19800, taper: 38800 },
-    mirror: { barend: 12800, none: 3000, round: 9800, carbon: 22800, wing: 18800, fold: 14800, tall: 8800, blue: 11800, square: 9800 },
+    mirror: { barend: 6800, none: 3000, round: 5800, carbon: 14800, wing: 12800, fold: 8800, tall: 5800, blue: 7800, square: 5800 },
     exhaust: { slipon: 89800, short: 64800, centerup: 128000, carbon: 98000, triangle: 84800, under: 118000, dual: 168000, megaphone: 72800, burnt: 104000 },
     tail: { fenderless: 19800, short: 14800, led: 26800, swing: 32800, side: 29800, long: 12800, hugger: 22800, seq: 24800, carbon: 34800 },
     seat: { single: 24800, gel: 32800, stitch: 28800, low: 22800, high: 24800, race: 18800, twotone: 26800, cover: 44800, step: 27800 },
-    wheel: { ten: 98000, forged: 248000, six: 108000, mesh: 168000, wire: 138000, three: 198000, twin: 148000, carbon: 398000, star: 158000 },
+    wheel: { ten: 98000, forged: 248000, six: 108000, mesh: 168000, wire: 138000, three: 198000, twin: 148000, carbon: 598000, star: 158000 },
   },
   thumbs: {
     cowl: '380 110 260 250', screen: '480 50 150 130', light: '520 130 120 100', livery: '170 100 480 280',
