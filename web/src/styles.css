@@ -194,6 +194,20 @@ h1, h2, h3 { margin: 0; }
 .hero p { color: var(--muted); }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .hero-bike { width: 100%; height: auto; background: var(--stage); border-radius: 12px; }
+.hero-show { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hero-stack { display: grid; }
+/* 図を重ねて置き、表示中の1枚だけを見せる(切り替えはふわっと) */
+.hero-slide { grid-area: 1 / 1; opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+.hero-slide[data-active="true"] { opacity: 1; pointer-events: auto; }
+.hero-ctrl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.hero-caption { margin: 0; font-size: 13px; font-weight: 500; }
+.hero-dots { display: flex; align-items: center; gap: 2px; }
+.hero-dots button { width: 24px; height: 24px; padding: 0; border: 0; background: none; border-radius: 50%; display: grid; place-items: center; }
+.hero-dots button::before { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.hero-dots button[aria-current="true"]::before { background: var(--accent); border-color: var(--accent); }
+.hero-dots .hero-pause { width: auto; height: 28px; margin-left: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--ink); background: var(--panel); }
+.hero-dots .hero-pause::before { content: none; }
+@media (prefers-reduced-motion: reduce) { .hero-slide { transition: none; } }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .card { display: flex; flex-direction: column; gap: 4px; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius); padding: 10px; }
 button.card:hover { border-color: var(--accent); }

@@ -1,16 +1,71 @@
+import { useEffect, useMemo, useState } from 'react';
 import { useCatalog } from '../catalog';
 import { BikeSvg } from '../components/BikeSvg';
 import { totalPrice, yen } from '../logic/price';
 import { navigate } from '../router';
 import { useGarage } from '../store/garage';
 
+/** 大きな図を切り替える間隔(ミリ秒) */
+const SLIDE_MS = 4000;
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** トップの大きな図。おすすめのカスタム例を数秒ごとに切り替える(マウスを乗せている間と、一時停止中は止まる) */
+function HeroBikes() {
+  const vehicles = useCatalog((c) => c.vehicles);
+  const ids = useCatalog((c) => c.ids);
+  const slides = useMemo(() => {
+    const list = ids.flatMap((id) =>
+      vehicles[id].presets.slice(1).map((p) => ({ key: `${id}-${p.name}`, vehicle: vehicles[id], name: p.name, spec: { ...vehicles[id].defaults, ...p.spec } })),
+    );
+    if (list.length) return list;
+    const v = vehicles[ids[0]];
+    return [{ key: v.id, vehicle: v, name: 'ノーマル', spec: v.defaults }];
+  }, [ids, vehicles]);
+  const [index, setIndex] = useState(0);
+  // 動きを減らす設定の人には、最初から止めておく
+  const [paused, setPaused] = useState(reducedMotion);
+  const [holding, setHolding] = useState(false);
+  const at = index % slides.length;
+
+  useEffect(() => {
+    if (paused || holding || slides.length < 2) return;
+    const t = setTimeout(() => setIndex((n) => (n + 1) % slides.length), SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [index, paused, holding, slides.length]);
+
+  const cur = slides[at];
+  return (
+    <div className="hero-show" onMouseEnter={() => setHolding(true)} onMouseLeave={() => setHolding(false)}
+      onFocus={() => setHolding(true)} onBlur={() => setHolding(false)}>
+      <div className="hero-stack">
+        {slides.map((s, i) => (
+          <div key={s.key} className="hero-slide" data-active={i === at}>
+            <BikeSvg vehicle={s.vehicle} spec={s.spec} className="hero-bike" label={i === at ? `カスタム例: ${s.vehicle.label} ${s.name}` : undefined} />
+          </div>
+        ))}
+      </div>
+      <div className="hero-ctrl">
+        <p className="hero-caption" aria-live={paused ? 'polite' : 'off'}>{cur.vehicle.label}・{cur.name}</p>
+        {slides.length > 1 && (
+          <div className="hero-dots" role="group" aria-label="カスタム例を選ぶ">
+            {slides.map((s, i) => (
+              <button key={s.key} type="button" aria-label={`${s.vehicle.label} ${s.name}`} aria-current={i === at} onClick={() => setIndex(i)} />
+            ))}
+            <button type="button" className="hero-pause" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+              {paused ? '▶ 再生' : '❚❚ 一時停止'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** トップページ: サイトの概要、車種選択への入口、おすすめのカスタム例 */
 export function TopPage() {
   const loadBuild = useGarage((st) => st.loadBuild);
   const vehicles = useCatalog((c) => c.vehicles);
   const ids = useCatalog((c) => c.ids);
-  const ss = vehicles.V001 ?? vehicles[ids[0]];
-  const hero = { ...ss.defaults, ...(ss.presets[2] ?? ss.presets[0])?.spec };
   return (
     <div className="page">
       <section className="hero panel">
@@ -23,7 +78,7 @@ export function TopPage() {
             <button type="button" className="btn lg" onClick={() => navigate('custom')}>続きからカスタム</button>
           </div>
         </div>
-        <BikeSvg vehicle={ss} spec={hero} className="hero-bike" label={`カスタム例: ${ss.styleName(hero)}`} />
+        <HeroBikes />
       </section>
 
       <h2 className="section-title">おすすめのカスタム例</h2>
