@@ -1,4 +1,4 @@
-import { drawAmerican } from '../render/american';
+import { drawAmerican, seatHeightOf } from '../render/american';
 import { colorName, optLabel, pick } from './helpers';
 import type { Option, ShelfSection, Vehicle } from './types';
 
@@ -16,19 +16,32 @@ export const american: Vehicle = {
   lowerMax: 20,
   aria: 'カスタムしたアメリカンのサイドビュー',
   parts: {
-    tank: { label: 'タンク', options: [['teardrop', 'ティアドロップ'], ['fat', 'ファットタンク'], ['peanut', 'ピーナッツ']] },
-    seat: { label: 'シート', options: [['step', '段付きタンデム'], ['solo', 'ソロサドル'], ['kq', 'キング＆クイーン']] },
-    sissy: { label: 'シーシーバー', options: [['none', 'なし'], ['short', 'ショート'], ['tall', 'ロング']] },
-    bar: { label: 'ハンドル', options: [['pullback', 'プルバック'], ['ape', 'エイプハンガー'], ['drag', 'ドラッグバー']] },
-    shield: { label: 'ウインドシールド', options: [['none', 'なし'], ['short', 'ショート'], ['tall', 'ロング']] },
-    light: { label: 'ヘッドライト', options: [['round', '7インチ丸目'], ['bullet', '小ぶり丸目'], ['twin', 'フォグランプ付き']] },
-    livery: { label: 'グラフィック', options: [['solid', 'ソリッド'], ['panel', 'タンクパネル'], ['flame', 'ファイヤーパターン'], ['pinstripe', 'ピンストライプ']] },
-    exhaust: { label: 'マフラー', options: [['stagger', '2本出しロング'], ['fishtail', 'フィッシュテール'], ['drag', 'ドラッグパイプ']] },
-    frontFender: { label: 'フロントフェンダー', options: [['deep', 'ディープ'], ['short', 'ショート'], ['none', 'なし']] },
-    rearFender: { label: 'リアフェンダー', options: [['deep', 'ディープ'], ['bobbed', 'ボブ']] },
-    bags: { label: 'サドルバッグ', options: [['none', 'なし'], ['leather', 'レザー']] },
-    wheel: { label: 'ホイール', options: [['spoke', 'ワイヤースポーク'], ['cast', 'キャスト'], ['disc', 'ディッシュ']] },
-    engine: { label: 'エンジン仕上げ', options: [['chrome', 'クローム'], ['black', 'ブラックアウト']] },
+    tank: { label: 'タンク', options: [['teardrop', 'ティアドロップ'], ['fat', 'ファットタンク'], ['peanut', 'ピーナッツ'], ['coffin', 'コフィン'], ['long', 'ロングタンク'],
+      ['narrow', 'ナロータンク'], ['king', 'キングタンク'], ['flat', 'フラットトップ'], ['cafe', 'ニーグリップ付き'], ['round', 'ラウンド']] },
+    seat: { label: 'シート', options: [['step', '段付きタンデム'], ['solo', 'ソロサドル'], ['kq', 'キング＆クイーン'], ['bench', 'ベンチシート'], ['gunfighter', 'ガンファイター'],
+      ['tuck', 'タックロール'], ['pillion', 'ソロ＋ピリオンパッド'], ['touring', 'バックレスト付き'], ['studded', 'スタッズ付き'], ['lowrider', 'ローライダー']] },
+    sissy: { label: 'シーシーバー', options: [['none', 'なし'], ['short', 'ショート'], ['tall', 'ロング'], ['mid', 'ミドル'], ['rack', 'ラック付きロング'],
+      ['loop', 'ループ'], ['black', 'ブラックショート'], ['wide', 'ワイドパッド'], ['curved', 'カーブ'], ['luggage', 'バッグ付きロング']] },
+    bar: { label: 'ハンドル', options: [['pullback', 'プルバック'], ['ape', 'エイプハンガー'], ['drag', 'ドラッグバー'], ['zbar', 'Zバー'], ['tbar', 'Tバー'],
+      ['beach', 'ビーチバー'], ['buckhorn', 'バックホーン'], ['tracker', 'トラッカーバー'], ['miniape', 'ミニエイプ'], ['riser', 'ハイライザー']] },
+    shield: { label: 'ウインドシールド', options: [['none', 'なし'], ['short', 'ショート'], ['tall', 'ロング'], ['mini', 'ミニバイザー'], ['smoke', 'スモークショート'],
+      ['tint', 'ブルーティント'], ['wide', 'ワイド'], ['flip', 'スポイラー付き'], ['fairing', 'バットウイングフェアリング'], ['quarter', 'クォーターフェアリング']] },
+    light: { label: 'ヘッドライト', options: [['round', '7インチ丸目'], ['bullet', '小ぶり丸目'], ['twin', 'フォグランプ付き'], ['black', 'ブラック丸目'], ['visor', 'バイザー付き'],
+      ['yellow', 'イエローレンズ'], ['led', 'LEDリング'], ['cage', 'ライトガード付き'], ['dual', '上下2灯'], ['spot', 'スポットライトバー']] },
+    livery: { label: 'グラフィック', options: [['solid', 'ソリッド'], ['panel', 'タンクパネル'], ['flame', 'ファイヤーパターン'], ['pinstripe', 'ピンストライプ'], ['scallop', 'スカラップ'],
+      ['stripe', 'センターストライプ'], ['twotone', '2トーン'], ['tribal', 'トライバル'], ['gold', 'ゴールドリーフ'], ['fade', 'フェード']] },
+    exhaust: { label: 'マフラー', options: [['stagger', '2本出しロング'], ['fishtail', 'フィッシュテール'], ['drag', 'ドラッグパイプ'], ['shotgun', 'ショットガン'], ['turnout', 'ターンダウン'],
+      ['slash', 'スラッシュカット'], ['megaphone', 'メガホン'], ['black', 'ブラック2本出し'], ['twoone', '2in1'], ['upsweep', 'アップスイープ']] },
+    frontFender: { label: 'フロントフェンダー', options: [['deep', 'ディープ'], ['short', 'ショート'], ['none', 'なし'], ['mini', 'ミニ'], ['high', 'ハイマウント'],
+      ['skirt', 'スカート付き'], ['chrome', 'クローム'], ['trim', 'モール付き'], ['sport', 'スポーツ'], ['ornament', 'オーナメント付き']] },
+    rearFender: { label: 'リアフェンダー', options: [['deep', 'ディープ'], ['bobbed', 'ボブ'], ['chopped', 'チョップド'], ['skirt', 'スカート付き'], ['chrome', 'クローム'],
+      ['trim', 'モール付き'], ['ribbed', 'リブ付き'], ['flat', 'フラット'], ['long', 'ロング'], ['rack', 'ラック付きボブ']] },
+    bags: { label: 'サドルバッグ', options: [['none', 'なし'], ['leather', 'レザー'], ['hard', 'ハードケース'], ['fringe', 'フリンジ付き'], ['studded', 'コンチョ付き'],
+      ['swingarm', 'スイングアームバッグ'], ['canvas', 'キャンバス'], ['toolroll', 'ツールロール'], ['slant', 'スラント'], ['mini', 'ミニ']] },
+    wheel: { label: 'ホイール', options: [['spoke', 'ワイヤースポーク'], ['cast', 'キャスト'], ['disc', 'ディッシュ'], ['mag', '5本マグ'], ['twist', 'ツイスト'],
+      ['blade', 'ブレード'], ['mesh', 'メッシュ'], ['artillery', 'アーティラリー'], ['whitewall', 'ホワイトウォール'], ['lace', '72本スポーク']] },
+    engine: { label: 'エンジン仕上げ', options: [['chrome', 'クローム'], ['black', 'ブラックアウト'], ['cut', 'ブラック＋切削'], ['twotone', 'ブラック＋クロームカバー'], ['bronze', 'ブロンズ'],
+      ['gold', 'ゴールド'], ['raw', 'アルミ地'], ['red', 'レッドカバー'], ['copper', 'カッパー'], ['gunmetal', 'ガンメタ']] },
   },
   swatches: {
     main: PAINT,
@@ -86,19 +99,19 @@ export const american: Vehicle = {
   },
   // 仮の参考価格(実在の製品価格ではない)
   prices: {
-    tank: { fat: 68000, peanut: 54000 },
-    seat: { solo: 32800, kq: 45800 },
-    sissy: { short: 18800, tall: 26800 },
-    bar: { ape: 42000, drag: 22000 },
-    shield: { short: 24800, tall: 34800 },
-    light: { bullet: 21800, twin: 38000 },
-    livery: { solid: 30000, flame: 98000, pinstripe: 58000 },
-    exhaust: { fishtail: 108000, drag: 86000 },
-    frontFender: { short: 16800, none: 5000 },
-    rearFender: { bobbed: 29800 },
-    bags: { leather: 64800 },
-    wheel: { cast: 128000, disc: 158000 },
-    engine: { black: 78000 },
+    tank: { fat: 68000, peanut: 54000, coffin: 72000, long: 64000, narrow: 52000, king: 88000, flat: 66000, cafe: 69800, round: 58000 },
+    seat: { solo: 32800, kq: 45800, bench: 36800, gunfighter: 42800, tuck: 48800, pillion: 44800, touring: 58800, studded: 46800, lowrider: 34800 },
+    sissy: { short: 18800, tall: 26800, mid: 22800, rack: 38800, loop: 16800, black: 19800, wide: 24800, curved: 27800, luggage: 42800 },
+    bar: { ape: 24800, drag: 14800, zbar: 22800, tbar: 21800, beach: 16800, buckhorn: 18800, tracker: 16800, miniape: 21800, riser: 32800 },
+    shield: { short: 24800, tall: 34800, mini: 14800, smoke: 26800, tint: 36800, wide: 38800, flip: 29800, fairing: 128000, quarter: 68000 },
+    light: { bullet: 21800, twin: 38000, black: 24800, visor: 26800, yellow: 12800, led: 48000, cage: 18800, dual: 42000, spot: 54000 },
+    livery: { solid: 30000, flame: 98000, pinstripe: 58000, scallop: 88000, stripe: 52000, twotone: 62000, tribal: 92000, gold: 118000, fade: 74000 },
+    exhaust: { fishtail: 108000, drag: 86000, shotgun: 98000, turnout: 64000, slash: 104000, megaphone: 112000, black: 94000, twoone: 128000, upsweep: 99800 },
+    frontFender: { short: 16800, none: 5000, mini: 14800, high: 24800, skirt: 34800, chrome: 42800, trim: 22800, sport: 18800, ornament: 26800 },
+    rearFender: { bobbed: 29800, chopped: 26800, skirt: 44800, chrome: 54800, trim: 24800, ribbed: 32800, flat: 28800, long: 36800, rack: 46800 },
+    bags: { leather: 64800, hard: 158000, fringe: 72800, studded: 78800, swingarm: 24800, canvas: 22800, toolroll: 12800, slant: 68800, mini: 19800 },
+    wheel: { cast: 128000, disc: 158000, mag: 138000, twist: 168000, blade: 188000, mesh: 178000, artillery: 148000, whitewall: 118000, lace: 168000 },
+    engine: { black: 78000, cut: 98000, twotone: 88000, bronze: 92000, gold: 128000, raw: 68000, red: 84000, copper: 96000, gunmetal: 82000 },
   },
   thumbs: {
     tank: '380 130 200 110', seat: '220 150 200 110', sissy: '190 90 130 180', bar: '450 20 130 150',
@@ -115,15 +128,16 @@ export const american: Vehicle = {
   },
   weight(s) {
     let w = 245;
-    w += pick({ none: 0, short: 1, tall: 2 }, s.sissy);
-    w += pick({ none: 0, short: 3, tall: 4.5 }, s.shield);
-    w += s.bags === 'leather' ? 6 : 0;
-    w += pick({ stagger: 0, fishtail: -1, drag: -4 }, s.exhaust);
-    w += s.rearFender === 'bobbed' ? -3 : 0;
-    w += pick({ deep: 0, short: -1, none: -2 }, s.frontFender);
-    w += s.wheel === 'disc' ? 2 : 0;
-    w += s.light === 'twin' ? 2 : 0;
-    w += pick({ teardrop: 0, fat: 2, peanut: -1.5 }, s.tank);
+    w += pick({ short: 1, tall: 2, mid: 1.5, rack: 4, loop: 0.8, black: 1, wide: 1.4, curved: 2, luggage: 5 }, s.sissy);
+    w += pick({ short: 3, tall: 4.5, mini: 1.5, smoke: 3, tint: 4.5, wide: 5.5, flip: 3.4, fairing: 12, quarter: 6 }, s.shield);
+    w += pick({ leather: 6, hard: 9, fringe: 6.4, studded: 6.8, swingarm: 2, canvas: 4.5, toolroll: 1.2, slant: 5.5, mini: 3 }, s.bags);
+    w += pick({ fishtail: -1, drag: -4, shotgun: -2, turnout: -5, slash: -0.5, megaphone: 0.5, black: 0, twoone: -2.5, upsweep: 0 }, s.exhaust);
+    w += pick({ bobbed: -3, chopped: -4, skirt: 1.5, chrome: 0.5, trim: 0.3, ribbed: 0.4, flat: -2, long: 0.8, rack: -1 }, s.rearFender);
+    w += pick({ short: -1, none: -2, mini: -1.4, high: -0.5, skirt: 1, chrome: 0.3, trim: 0.2, sport: -0.8, ornament: 0.2 }, s.frontFender);
+    w += pick({ disc: 2, mag: 1, twist: 0.5, blade: 0, mesh: 1.5, artillery: 2.5, whitewall: 0.4, lace: 0.8 }, s.wheel);
+    w += pick({ twin: 2, dual: 1.5, spot: 2.6, visor: 0.2, cage: 0.4, led: -0.3 }, s.light);
+    w += pick({ fat: 2, peanut: -1.5, coffin: 0.5, long: 1.5, narrow: -2, king: 3.5, flat: 0.5, cafe: 0, round: -0.5 }, s.tank);
+    w += pick({ touring: 2, bench: 0.6, pillion: 0.8, gunfighter: 0.4, lowrider: -0.5 }, s.seat);
     return w;
   },
   sheet(s) {
@@ -134,7 +148,7 @@ export const american: Vehicle = {
     const colors = ['main', 'sub', 'accent', 'frameColor', 'seatColor', 'rimColor'].map(
       (k): [string, string, string | null] => [this.colorLabels[k], colorName(this, k, s[k]), String(s[k])],
     );
-    const seatH = pick({ step: 695, solo: 680, kq: 705 }, s.seat);
+    const seatH = seatHeightOf(String(s.seat));
     const specs: [string, string][] = [
       ['シート高', `${seatH - lower * 2} mm`],
       ['最低地上高', `${140 - lower * 2} mm`],
