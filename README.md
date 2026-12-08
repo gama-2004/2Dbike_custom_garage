@@ -70,6 +70,8 @@ npm run dev        # 画面(http://localhost:5173)。/api はサーバーに中�
 
 **本番(1台で公開する)** `web` で `npm run build` してから、`server` で `npm start` すると、http://localhost:3000/ で画面と API の両方が動く。
 
+**ほかの PC に URL を渡す(まとめて起動)** リポジトリの一番上にある `start-share.cmd` をダブルクリックすると、MySQL(3307番)がまだ動いていなければ別のウィンドウで起動し、画面をビルドして(`web` で `npm run build`)、サーバーを起動する(`server` で `npm start`)。ブラウザで http://localhost:3000/ が開き、黒い画面に「ほかの PC からは: http://192.168.x.x:3000/」と出るので、その URL を渡す。止めるときは Ctrl+C。
+
 **ほかの PC から開く** サーバーを動かしている PC と同じネットワーク(同じ Wi-Fi や LAN)にある PC やスマホからは、サーバーの画面に出る「ほかの PC からは: http://192.168.x.x:3000/」の URL で開ける(`npm start` のとき。`npm run dev` の画面は http://192.168.x.x:5173/ ではなく、この PC からだけ)。初めて起動したときに Windows のファイアウォールの確認が出たら、プライベート ネットワークで許可する。
 
 ### ほかの PC に配る(配布版、インターネットなしで動く)

@@ -33,6 +33,7 @@ MySQL 8.4 はサービスとして入っていないので、ZIP 版と同じ方
 2. `server` で `npm run dev`
 3. `web` で `npm run dev` → http://localhost:5173/ 、管理画面は http://localhost:5173/admin
 
+- まとめて起動(ほかの PC に URL を渡すとき): ルートの `start-share.cmd`(MySQL → `web` のビルド → `server` の `npm start`)。http://localhost:3000/
 - 管理者のパスワード変更: `server` で `npm run admin:add -- <ID> <パスワード>`
 - `ibdata1 must be writable` が出たら、同じデータの MySQL がすでに動いている(`netstat -ano | findstr :3307` で確認)。
 
