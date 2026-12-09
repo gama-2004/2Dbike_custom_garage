@@ -8,6 +8,8 @@ interface SS {
   main: string; sub: string; accent: string; frameColor: string; seatColor: string;
   rimColor: string; forkColor: string; caliperColor: string;
   rimStripe: boolean; zekken: boolean; number: number; lower: number;
+  /** 左側面を描くときだけ 'left' */
+  view?: string;
 }
 
 const CARBON = 'url(#ssCarbon)';
@@ -260,6 +262,8 @@ function wheel(S: SS, c: Pt, front: boolean) {
 
 const SLIPON = 'M356 316 L264 288 C254 286 249 302 257 306 L348 342 Z';
 function exhaust(S: SS) {
+  // 左側面からは、車体の右側に付くマフラーは見えない(真ん中に付くものだけ描く)
+  if (S.view === 'left' && !['centerup', 'dual', 'under'].includes(S.exhaust)) return '';
   const head = pipe('M478 300 C474 330 446 342 404 340 L360 334', 9);
   const centerHead = pipe('M478 300 C470 332 420 334 392 318 C372 302 352 262 324 242', 10);
   switch (S.exhaust) {

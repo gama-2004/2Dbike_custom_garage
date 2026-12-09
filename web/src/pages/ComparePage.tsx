@@ -3,6 +3,7 @@ import { BikeSvg } from '../components/BikeSvg';
 import { diffSpecs } from '../logic/diff';
 import { totalPrice, yen } from '../logic/price';
 import { navigate } from '../router';
+import { useBackground } from '../store/background';
 import { useCurrent, useGarage } from '../store/garage';
 import { useSaves } from '../store/saves';
 
@@ -14,6 +15,7 @@ export function ComparePage() {
   const saves = useSaves((st) => st.list).filter((b) => b.base === vehicle.id);
   const [mode, setMode] = useState<'side' | 'overlay'>('side');
   const [split, setSplit] = useState(50);
+  const bg = useBackground((st) => st.bg);
   // 比較相手は同じ車両のときだけ使う(別の車両の保存仕様なら、ノーマルと比べる)
   const target = ref && ref.base === vehicle.id ? ref : null;
   const before = target ? { ...vehicle.defaults, ...target.spec } : vehicle.defaults;
@@ -57,14 +59,14 @@ export function ComparePage() {
           {figures.map((f) => (
             <figure className="panel compare-fig" key={f.label}>
               <figcaption>{f.label}<b>{vehicle.styleName(f.spec)}</b></figcaption>
-              <div className="stage"><BikeSvg vehicle={vehicle} spec={f.spec} label={`${f.label}の車両図`} /></div>
+              <div className="stage" data-bg={bg}><BikeSvg vehicle={vehicle} spec={f.spec} label={`${f.label}の車両図`} /></div>
             </figure>
           ))}
         </div>
       ) : (
         <figure className="panel compare-fig">
           <figcaption>左: {beforeLabel} ／ 右: カスタム</figcaption>
-          <div className="stage overlay">
+          <div className="stage overlay" data-bg={bg}>
             <BikeSvg vehicle={vehicle} spec={spec} label="カスタムの車両図" />
             <div className="overlay-before" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
               <BikeSvg vehicle={vehicle} spec={before} />
