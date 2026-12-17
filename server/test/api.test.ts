@@ -10,7 +10,7 @@ import type { CatalogJson, PartDefinition } from '../../web/src/catalog/definiti
 import { BUILTIN, buildVehicle } from '../../web/src/catalog/fromCatalog';
 import { totalPrice } from '../../web/src/logic/price';
 import { createApp } from '../src/app';
-import { syncBuiltinParts } from '../src/catalogRepo';
+import { syncBuiltinParts, upgradeSchema } from '../src/catalogRepo';
 import { config } from '../src/config';
 import { createPool, exec, type Db } from '../src/db';
 import { initDatabase } from '../src/initDb';
@@ -190,6 +190,9 @@ describe.skipIf(!reachable)('API', () => {
       const v = buildVehicle(body);
       expect(v.parts.exhaust.options.map((o) => o[0])).toContain('dualblack');
       expect(v.draw({ ...v.defaults, exhaust: 'dualblack' })).toContain('#1d1e21');
+      // 背面の図(svg_rear)も保存され、背面に重なる
+      expect(body.slots.find((s: { code: string }) => s.code === 'exhaust').parts.find((p: { code: string }) => p.code === 'dualblack').svg_rear).toBe(part.part.svg_rear);
+      expect(v.drawView!({ ...v.defaults, exhaust: 'dualblack' }, 'rear')).toContain('<ellipse cx="386"');
       expect(v.constraints.some((c) => c.when.value === 'dualblack')).toBe(true);
       expect((await agent.post('/api/admin/vehicles/V001/parts').send(part).expect(409)).body.error.code).toBe('DUPLICATE');
       await agent.post('/api/admin/vehicles/V001/parts?overwrite=true').send({ ...part, part: { ...part.part, price_yen: 150000 }, constraints: [] }).expect(201);
@@ -204,5 +207,12 @@ describe.skipIf(!reachable)('API', () => {
       expect(bad.body.error.details[0]).toContain('script');
       await agent.post('/api/admin/vehicles/V999/parts').send(side).expect(404);
     });
+  });
+
+  test('古いデータベース(正面・背面の列がない)に、起動時に列を足す', async () => {
+    await exec(db, 'ALTER TABLE T_parts DROP COLUMN svg_rear, DROP COLUMN svg_front');
+    expect(await upgradeSchema(db)).toEqual(['T_parts.svg_front', 'T_parts.svg_rear']);
+    expect(await upgradeSchema(db)).toEqual([]);
+    await request(app).get('/api/vehicles/V001/catalog').expect(200);
   });
 });

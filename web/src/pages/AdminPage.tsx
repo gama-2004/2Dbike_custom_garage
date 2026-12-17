@@ -5,6 +5,7 @@ import { validatePartDefinition, validateVehicleDefinition, withPart, type Catal
 import { buildVehicle } from '../catalog/fromCatalog';
 import type { Vehicle } from '../catalog/types';
 import { BikeSvg } from '../components/BikeSvg';
+import { VIEWS, hasView, type View } from '../render/views';
 import { applyRules } from '../logic/constraints';
 import { navigate } from '../router';
 
@@ -48,11 +49,24 @@ function CheckTable({ groups, errors, fileError }: { groups: [string, string][];
 }
 
 function Preview({ vehicle, spec }: { vehicle: Vehicle; spec: Vehicle['defaults'] }) {
+  const [view, setView] = useState<View>('right');
+  const shown = hasView(vehicle, view) ? view : 'right';
+  const label = VIEWS.find((v) => v.id === shown)!.label;
   return (
-    <div className="stage">
-      <div className="style-tag"><small>Preview</small><b>{vehicle.styleName(spec)}</b></div>
-      <BikeSvg vehicle={vehicle} spec={spec} label={`${vehicle.label}のプレビュー`} />
-    </div>
+    <>
+      <div className="seg view-seg" role="group" aria-label="プレビューの向き" style={{ marginBottom: 8 }}>
+        {VIEWS.map((v) => (
+          <button key={v.id} type="button" aria-pressed={shown === v.id} disabled={!hasView(vehicle, v.id)}
+            title={hasView(vehicle, v.id) ? undefined : 'この車両の図はまだありません'} onClick={() => setView(v.id)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+      <div className="stage">
+        <div className="style-tag"><small>Preview ・ {label}</small><b>{vehicle.styleName(spec)}</b></div>
+        <BikeSvg vehicle={vehicle} spec={spec} view={shown} label={`${vehicle.label}のプレビュー(${label})`} />
+      </div>
+    </>
   );
 }
 
@@ -172,6 +186,10 @@ function VehicleAdd({ onDone }: { onDone: () => Promise<void> }) {
           <p className="note">
             書き方はサンプルを見てください: <a href="samples/vehicle-naked.json" download>vehicle-naked.json</a>
             {' '}<button type="button" className="link-btn" onClick={() => void load('vehicle-naked.json(サンプル)', fetch('samples/vehicle-naked.json').then(async (r) => ({ data: await r.json() })))}>サンプルを読み込む</button>
+          </p>
+          <p className="note">
+            正面・背面の図があるスーパースポーツでは、<code>svg_front</code>(正面から見た図)と <code>svg_rear</code>(背面から見た図)も書けます(なくても登録できます)。
+            書かなかった向きでは、そのパーツは描かれません。
           </p>
           {file && <p className="note">選んだファイル: {file.name}</p>}
         </section>

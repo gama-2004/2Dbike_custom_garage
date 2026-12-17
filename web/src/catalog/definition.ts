@@ -13,7 +13,14 @@ export interface CatalogPart {
   price_yen: number | null;
   /** 描画データ(SVG の断片)。{{main}} のように書くと、その塗装部位の色に置き換わる。組み込みの車両の標準パーツは空 */
   svg: string;
+  /** 正面から見た描画データ(任意)。正面の図がある車両(スーパースポーツ)だけで使う。ないときは正面では何も描かない */
+  svg_front?: string;
+  /** 背面から見た描画データ(任意)。使い方は svg_front と同じ */
+  svg_rear?: string;
 }
+
+/** 正面・背面の描画データの項目名 */
+export const VIEW_SVG_KEYS = ['svg_front', 'svg_rear'] as const;
 
 export interface CatalogSlot {
   code: string;
@@ -115,6 +122,14 @@ function checkPart(p: unknown, path: string, errors: string[], requireSvg: boole
     const bad = unsafeSvg(p.svg);
     if (bad) errors.push(`${path}.svg: ${bad}`);
     if (p.svg.length > 200_000) errors.push(`${path}.svg: 描画データが大きすぎます(20万文字まで)`);
+  }
+  for (const k of VIEW_SVG_KEYS) {
+    const v = p[k];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string') { errors.push(`${path}.${k}: 描画データは文字列で書いてください`); continue; }
+    const bad = unsafeSvg(v);
+    if (bad) errors.push(`${path}.${k}: ${bad}`);
+    if (v.length > 200_000) errors.push(`${path}.${k}: 描画データが大きすぎます(20万文字まで)`);
   }
 }
 

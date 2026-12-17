@@ -50,12 +50,22 @@ const presetIndexOf = (v: Pick<Vehicle, 'presets' | 'defaults'>, s: Spec) =>
     return Object.keys(f).every((k) => f[k] === s[k]);
   });
 
+/** 追加パーツの図。ローダウンの分だけ下げる */
+function overlay(table: Record<string, Record<string, string>>, s: Spec): string {
+  const extra = Object.entries(table)
+    .map(([slot, parts]) => parts[String(s[slot])] && `<g data-part="${slot}">${fill(parts[String(s[slot])], s)}</g>`)
+    .filter(Boolean)
+    .join('');
+  return extra ? `<g transform="translate(0 ${Number(s.lower) || 0})">${extra}</g>` : '';
+}
+
 /** 組み込み車両に、DB の名前・価格・追加パーツを重ねる */
 function mergeBuiltin(b: Vehicle, c: CatalogJson): Vehicle {
   const parts = { ...b.parts };
   const prices: Vehicle['prices'] = {};
   const weights: Record<string, Record<string, number>> = {};
-  const overlays: Record<string, Record<string, string>> = {};
+  // 追加パーツの描画データ(向きごと)。部位コード → パーツコード → SVG
+  const overlays: Record<'side' | 'front' | 'rear', Record<string, Record<string, string>>> = { side: {}, front: {}, rear: {} };
   const shelf: ShelfSection[] = [...b.shelf];
   const thumbs = { ...b.thumbs };
   for (const slot of c.slots) {
@@ -67,7 +77,9 @@ function mergeBuiltin(b: Vehicle, c: CatalogJson): Vehicle {
     prices[slot.code] = Object.fromEntries(slot.parts.filter((p) => p.price_yen).map((p) => [p.code, p.price_yen!]));
     for (const p of slot.parts) {
       if (!p.svg) continue;
-      (overlays[slot.code] ??= {})[p.code] = p.svg;
+      (overlays.side[slot.code] ??= {})[p.code] = p.svg;
+      if (p.svg_front) (overlays.front[slot.code] ??= {})[p.code] = p.svg_front;
+      if (p.svg_rear) (overlays.rear[slot.code] ??= {})[p.code] = p.svg_rear;
       (weights[slot.code] ??= {})[p.code] = p.weight_diff_kg;
     }
   }
@@ -105,15 +117,16 @@ function mergeBuiltin(b: Vehicle, c: CatalogJson): Vehicle {
       return d;
     },
     draw(s) {
-      let o = b.draw.call(this, s);
-      const extra = Object.entries(overlays)
-        .map(([slot, table]) => table[String(s[slot])] && `<g data-part="${slot}">${fill(table[String(s[slot])], s)}</g>`)
-        .filter(Boolean)
-        .join('');
-      if (extra) o += `<g transform="translate(0 ${Number(s.lower) || 0})">${extra}</g>`;
-      return o;
+      return b.draw.call(this, s) + overlay(overlays.side, s);
     },
   };
+  // 正面・背面の図がある車両では、追加パーツの svg_front / svg_rear を重ねる(書いていないパーツはその向きでは描かない)
+  if (b.drawView) {
+    const drawView = b.drawView;
+    v.drawView = function (s, view) {
+      return drawView.call(this, s, view) + overlay(overlays[view], s);
+    };
+  }
   return v;
 }
 

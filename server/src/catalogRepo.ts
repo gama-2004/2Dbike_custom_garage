@@ -138,8 +138,8 @@ export async function loadCatalog(c: Conn, code: string): Promise<CatalogJson | 
   if (!v) return undefined;
   const id = v.vehicle_id;
   const slotRows = await rows<{ slot_id: number; slot_code: string; name: string }>(c, 'SELECT slot_id, slot_code, name FROM T_part_slots WHERE vehicle_id = ? ORDER BY sort_order, slot_id', [id]);
-  const partRows = await rows<{ slot_id: number; part_code: string; name: string; weight_diff_kg: string; price_yen: number | null; svg_template: string }>(c,
-    'SELECT p.slot_id, p.part_code, p.name, p.weight_diff_kg, p.price_yen, p.svg_template FROM T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id WHERE s.vehicle_id = ? AND p.is_active = 1 ORDER BY p.part_id', [id]);
+  const partRows = await rows<{ slot_id: number; part_code: string; name: string; weight_diff_kg: string; price_yen: number | null; svg_template: string; svg_front: string | null; svg_rear: string | null }>(c,
+    'SELECT p.slot_id, p.part_code, p.name, p.weight_diff_kg, p.price_yen, p.svg_template, p.svg_front, p.svg_rear FROM T_parts p JOIN T_part_slots s ON s.slot_id = p.slot_id WHERE s.vehicle_id = ? AND p.is_active = 1 ORDER BY p.part_id', [id]);
   const paintRows = await rows<{ paint_slot_id: number; paint_code: string; name: string }>(c, 'SELECT paint_slot_id, paint_code, name FROM T_paint_slots WHERE vehicle_id = ? ORDER BY sort_order, paint_slot_id', [id]);
   const colorRows = await rows<{ paint_slot_id: number; name: string; hex: string }>(c,
     'SELECT pc.paint_slot_id, pc.name, pc.hex FROM T_palette_colors pc JOIN T_paint_slots ps ON ps.paint_slot_id = pc.paint_slot_id WHERE ps.vehicle_id = ? ORDER BY pc.sort_order, pc.color_id', [id]);
@@ -160,6 +160,8 @@ export async function loadCatalog(c: Conn, code: string): Promise<CatalogJson | 
         name: s.name,
         parts: partRows.filter((p) => p.slot_id === s.slot_id).map((p) => ({
           code: p.part_code, name: p.name, weight_diff_kg: Number(p.weight_diff_kg), price_yen: p.price_yen, svg: p.svg_template,
+          ...(p.svg_front ? { svg_front: p.svg_front } : {}),
+          ...(p.svg_rear ? { svg_rear: p.svg_rear } : {}),
         })),
       }))
       .filter((s) => s.parts.length > 0),
@@ -183,9 +185,10 @@ async function upsertSlot(c: Conn, vehicleId: number, code: string, name: string
 
 async function upsertPart(c: Conn, slotId: number, p: CatalogJson['slots'][number]['parts'][number]): Promise<void> {
   await exec(c,
-    `INSERT INTO T_parts (slot_id, part_code, name, weight_diff_kg, price_yen, svg_template, is_active) VALUES (?, ?, ?, ?, ?, ?, 1) AS n
-     ON DUPLICATE KEY UPDATE name = n.name, weight_diff_kg = n.weight_diff_kg, price_yen = n.price_yen, svg_template = n.svg_template, is_active = 1`,
-    [slotId, p.code, p.name, p.weight_diff_kg, p.price_yen, p.svg]);
+    `INSERT INTO T_parts (slot_id, part_code, name, weight_diff_kg, price_yen, svg_template, svg_front, svg_rear, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) AS n
+     ON DUPLICATE KEY UPDATE name = n.name, weight_diff_kg = n.weight_diff_kg, price_yen = n.price_yen, svg_template = n.svg_template,
+       svg_front = n.svg_front, svg_rear = n.svg_rear, is_active = 1`,
+    [slotId, p.code, p.name, p.weight_diff_kg, p.price_yen, p.svg, p.svg_front?.trim() || null, p.svg_rear?.trim() || null]);
 }
 
 async function insertConstraints(c: Conn, ids: Ids, list: CatalogConstraint[]) {
@@ -244,6 +247,25 @@ export async function saveCatalog(c: Conn, def: CatalogJson, overwrite = false):
     const specId = await writeSpec(c, ids, { ...def.defaultSpec, ...p.spec }, def.defaultSpec);
     await exec(c, 'INSERT INTO T_presets (vehicle_id, name, spec_id, sort_order) VALUES (?, ?, ?, ?)', [vehicleId, p.name, specId, i]);
   }
+}
+
+/**
+ * 古いデータベースに、あとから増えた列を足す(起動時に呼ぶ)。
+ * - T_parts.svg_front / svg_rear: 追加パーツの正面・背面の描画データ
+ */
+export async function upgradeSchema(c: Conn): Promise<string[]> {
+  const added: string[] = [];
+  const cols = [
+    ['svg_front', "MEDIUMTEXT NULL COMMENT '正面から見た描画データ(SVG)。なしは NULL' AFTER svg_template"],
+    ['svg_rear', "MEDIUMTEXT NULL COMMENT '背面から見た描画データ(SVG)。なしは NULL' AFTER svg_front"],
+  ] as const;
+  for (const [name, def] of cols) {
+    const found = await one(c, "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'T_parts' AND COLUMN_NAME = ?", [name]);
+    if (found) continue;
+    await exec(c, `ALTER TABLE T_parts ADD COLUMN ${name} ${def}`);
+    added.push(`T_parts.${name}`);
+  }
+  return added;
 }
 
 /**

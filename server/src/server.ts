@@ -4,7 +4,7 @@ import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
-import { syncBuiltinParts } from './catalogRepo';
+import { syncBuiltinParts, upgradeSchema } from './catalogRepo';
 import { config } from './config';
 import { createPool } from './db';
 
@@ -33,8 +33,12 @@ export function startServer() {
     if (lan.length) console.log(`  ほかの PC からは: ${lan.join('  ')}`);
     console.log(`  データベース: ${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`);
     console.log('  止めるときは、この画面で Ctrl+C を押す');
-    // 組み込みパーツの追加や価格の変更を、今あるデータベースにも反映する
-    syncBuiltinParts(db)
+    // 増えた列を足してから、組み込みパーツの追加や価格の変更を、今あるデータベースにも反映する
+    upgradeSchema(db)
+      .then((cols) => {
+        if (cols.length) console.log(`  データベースに列を足しました: ${cols.join('、')}`);
+        return syncBuiltinParts(db);
+      })
       .then(({ added, updated }) => {
         if (added) console.log(`  組み込みパーツを ${added} 個、データベースに追加しました`);
         if (updated) console.log(`  組み込みパーツ ${updated} 個の名前・重量・価格を更新しました`);

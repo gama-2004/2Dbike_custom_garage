@@ -97,6 +97,19 @@ describe('パーツ定義ファイル(2-03)', () => {
     expect(applyRules(v, { ...v.defaults, exhaust: 'dualblack' }).spec.seat).toBe('single');
   });
 
+  test('svg_front / svg_rear を書くと正面・背面の図にも重なり、書かない向きには描かない', () => {
+    const v = buildVehicle(withPart(cat, part));
+    const s: Spec = { ...v.defaults, exhaust: 'dualblack', seat: 'single', lower: 3 };
+    const rear = v.drawView!(s, 'rear');
+    expect(rear).toContain('<g transform="translate(0 3)"><g data-part="exhaust"><ellipse cx="386"');
+    expect(rear).toContain(String(s.accent));
+    expect(v.drawView!(s, 'front')).toBe(BUILTIN.supersport.drawView!(s, 'front'));
+    // 組み込みのパーツでは、元の図と同じ
+    expect(v.drawView!(v.defaults, 'rear')).toBe(BUILTIN.supersport.drawView!(v.defaults, 'rear'));
+    expect(validatePartDefinition({ ...part, part: { ...part.part, svg_front: '<script>x</script>' } }, cat)[0]).toContain('part.svg_front');
+    expect(validatePartDefinition({ ...part, part: { ...part.part, svg_rear: 1 as unknown as string } }, cat)[0]).toContain('part.svg_rear');
+  });
+
   test('同じコードのパーツや、無い部位への制約は登録できない', () => {
     expect(validatePartDefinition({ ...part, part: { ...part.part, code: 'slipon' } }, cat)[0]).toContain('もう「slipon」があります');
     expect(validatePartDefinition({ ...part, part: { ...part.part, code: 'slipon' }, constraints: [] }, cat, true)).toEqual([]);

@@ -48,6 +48,8 @@ CREATE TABLE T_parts (
   weight_diff_kg DECIMAL(4,1) NOT NULL DEFAULT 0 COMMENT '標準パーツとの重量差(kg)',
   price_yen      INT          NULL     COMMENT '参考価格(円)',
   svg_template   MEDIUMTEXT   NOT NULL COMMENT '描画データ(SVG)。組み込みの車両の標準パーツは空',
+  svg_front      MEDIUMTEXT   NULL     COMMENT '正面から見た描画データ(SVG)。なしは NULL',
+  svg_rear       MEDIUMTEXT   NULL     COMMENT '背面から見た描画データ(SVG)。なしは NULL',
   is_active      TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '公開フラグ',
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '登録日時',
   PRIMARY KEY (part_id),
