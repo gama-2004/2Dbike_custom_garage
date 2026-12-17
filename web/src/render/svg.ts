@@ -35,11 +35,12 @@ export const pipe = (d: string, w: number) =>
 export const poly = (pts: Pt[], fill: string) =>
   `<polygon points="${pts.map((p) => `${r1(p.x)},${r1(p.y)}`).join(' ')}" fill="${fill}"/>`;
 
+/** 地面の影とホイールベースの目盛り。疑似3Dで奥に重ねる図では、class="ground" を目印に消す */
 export function ground(RA: Pt, FA: Pt, wb: string) {
   return (
-    `<ellipse cx="${(RA.x + FA.x) / 2}" cy="400" rx="${(FA.x - RA.x) / 2 + 110}" ry="7" style="fill:var(--shadow)"/>` +
+    `<g class="ground"><ellipse cx="${(RA.x + FA.x) / 2}" cy="400" rx="${(FA.x - RA.x) / 2 + 110}" ry="7" style="fill:var(--shadow)"/>` +
     `<g style="stroke:var(--muted)" stroke-width="1"><line x1="${RA.x}" y1="424" x2="${FA.x}" y2="424"/><line x1="${RA.x}" y1="416" x2="${RA.x}" y2="432"/><line x1="${FA.x}" y1="416" x2="${FA.x}" y2="432"/></g>` +
-    `<text x="${(RA.x + FA.x) / 2}" y="418" text-anchor="middle" style="fill:var(--muted);font:500 11px var(--f-mono)">WHEELBASE ${wb} mm</text>`
+    `<text x="${(RA.x + FA.x) / 2}" y="418" text-anchor="middle" style="fill:var(--muted);font:500 11px var(--f-mono)">WHEELBASE ${wb} mm</text></g>`
   );
 }
 

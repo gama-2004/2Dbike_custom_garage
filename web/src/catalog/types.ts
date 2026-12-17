@@ -76,4 +76,6 @@ export interface Vehicle {
   /** おまかせ組みで、部位と色以外に決めるもの */
   randomExtra?(s: Spec, rand: () => number): void;
   draw(s: Spec): string;
+  /** 正面図・背面図(描ける車両だけ)。左側面は draw の図を左右反転して作る */
+  drawView?(s: Spec, view: 'front' | 'rear'): string;
 }

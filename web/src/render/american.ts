@@ -7,6 +7,8 @@ interface US {
   exhaust: string; frontFender: string; rearFender: string; bags: string; wheel: string; engine: string;
   main: string; sub: string; accent: string; frameColor: string; seatColor: string; rimColor: string;
   lower: number;
+  /** 左側面を描くときだけ 'left' */
+  view?: string;
 }
 
 const TANK: Record<string, { d: string; cap: number; panel: [number, number, number, number]; hl: string }> = {
@@ -219,6 +221,8 @@ const slash = (x1: number, y: number, x2: number, h: number) =>
 
 const LOW = 'M484 262 C508 288 502 348 462 356 L262 356', UP = 'M366 262 C342 270 338 300 306 306 L262 306';
 function exhaust(S: US) {
+  // マフラーは車体の右側に付くので、左側面からは見えない
+  if (S.view === 'left') return '';
   switch (S.exhaust) {
     case 'stagger':
       return pipe(LOW, 12) + muffler(262, 356, 120, 10) + pipe(UP, 12) + muffler(262, 306, 126, 10);

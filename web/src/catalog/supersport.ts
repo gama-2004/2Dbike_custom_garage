@@ -1,4 +1,5 @@
 import { drawSupersport, seatHeightOf } from '../render/supersport';
+import { drawSupersportFront, drawSupersportRear } from '../render/supersportViews';
 import { colorName, optLabel, pick } from './helpers';
 import type { Option, Vehicle } from './types';
 
@@ -161,5 +162,8 @@ export const supersport: Vehicle = {
   },
   draw(s) {
     return drawSupersport(s, this.wheelbase);
+  },
+  drawView(s, view) {
+    return view === 'front' ? drawSupersportFront(s) : drawSupersportRear(s);
   },
 };
