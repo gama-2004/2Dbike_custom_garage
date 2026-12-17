@@ -10,6 +10,8 @@ import type { Spec } from '../../web/src/catalog/types';
 import { addPart, idsOf, listVehicles, loadCatalog, readSpec, saveCatalog, vehicleRow, writeSpec } from './catalogRepo';
 import { exec, one, rows, tx, type Db } from './db';
 import { HttpError, badRequest, notFound } from './errors';
+import { AiError, buildPrompt, SYSTEM_PROMPT, type PartAi, type ViewImage } from './partAi';
+import { createRequest, getRequest, listOwnRequests, listRequests, markDone, requestImage, requestInput, updateRequest } from './partRequests';
 
 declare module 'express-session' {
   interface SessionData {
@@ -30,12 +32,14 @@ export interface AppOptions {
   cookieSecure?: boolean;
   /** ビルド済みの画面(web/dist)。あれば同じサーバーから配る */
   staticDir?: string;
+  /** パーツを作る AI(ANTHROPIC_API_KEY があるとき) */
+  ai?: PartAi;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const idParam = (req: Request) => {
+const idParam = (req: Request, what = '保存したカスタム') => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id <= 0) throw notFound('保存したカスタムが見つかりません');
+  if (!Number.isInteger(id) || id <= 0) throw notFound(`${what}が見つかりません`);
   return id;
 };
 
@@ -63,11 +67,11 @@ interface BuildRow {
 const BUILD_SELECT = `SELECT b.build_id, b.name, b.style_name, b.saved_at, b.spec_id, v.vehicle_code
   FROM T_saved_builds b JOIN T_build_specs s ON s.spec_id = b.spec_id JOIN T_vehicles v ON v.vehicle_id = s.vehicle_id`;
 
-export function createApp({ db, sessionSecret, cookieSecure = false, staticDir }: AppOptions) {
+export function createApp({ db, sessionSecret, cookieSecure = false, staticDir, ai }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '4mb' }));
   if (!sessionSecret) console.warn('SESSION_SECRET が設定されていないので、仮の値を使います(サーバーを再起動するとログインが切れます)');
   app.use(
     '/api',
@@ -200,8 +204,70 @@ export function createApp({ db, sessionSecret, cookieSecure = false, staticDir }
   });
   app.post('/api/admin/vehicles/:code/parts', requireAdmin, async (req, res) => {
     const code = String(req.params.code);
-    const catalog = await tx(db, (c) => addPart(c, code, req.body as PartDefinition, req.query.overwrite === 'true'));
+    // ?request=申請ID があれば、その申請を「追加済み」にする(同じトランザクションで)
+    const requestId = req.query.request === undefined ? null : Number(req.query.request);
+    if (requestId !== null && !(Number.isInteger(requestId) && requestId > 0)) throw badRequest('申請IDが正しくありません');
+    const note = typeof req.query.note === 'string' ? req.query.note.trim().slice(0, 200) || null : null;
+    const catalog = await tx(db, async (c) => {
+      const def = req.body as PartDefinition;
+      const cat = await addPart(c, code, def, req.query.overwrite === 'true');
+      if (requestId !== null) await markDone(c, requestId, code, def.slot.code, def.part.code, note);
+      return cat;
+    });
     res.status(201).json(catalog);
+  });
+
+  /* ---------- パーツの申請(利用者) ---------- */
+  app.post('/api/part-requests', async (req, res) => {
+    const owner = ownerOf(req);
+    res.status(201).json(await createRequest(db, owner, isObj(req.body) ? req.body : {}));
+  });
+  app.get('/api/part-requests', async (req, res) => {
+    res.json(await listOwnRequests(db, ownerOf(req)));
+  });
+
+  /* ---------- パーツの申請(管理者): 一覧・画像・AI で作る・見送る ---------- */
+  app.get('/api/admin/part-requests', requireAdmin, async (req, res) => {
+    res.json({ ai: ai ? { model: ai.model } : null, requests: await listRequests(db, typeof req.query.status === 'string' ? req.query.status : undefined) });
+  });
+  app.get('/api/admin/part-requests/:id/image', requireAdmin, async (req, res) => {
+    const img = await requestImage(db, idParam(req, '申請'));
+    if (!img) throw notFound('画像がありません');
+    res.type(img.type).set('Cache-Control', 'private, max-age=3600').send(img.bytes);
+  });
+  /** AI に渡す指示文(API キーがないとき、コピーして claude.ai などで使う) */
+  app.get('/api/admin/part-requests/:id/prompt', requireAdmin, async (req, res) => {
+    const { request, input } = await requestInput(db, idParam(req, '申請'));
+    const catalog = await loadCatalog(db, request.vehicle_code);
+    if (!catalog) throw notFound('車両が登録されていません');
+    res.json({ system: SYSTEM_PROMPT, prompt: buildPrompt(catalog, input) });
+  });
+  app.post('/api/admin/part-requests/:id/generate', requireAdmin, async (req, res) => {
+    if (!ai) throw new HttpError(503, 'AI_UNAVAILABLE', 'AI が設定されていません。server の .env に ANTHROPIC_API_KEY を書いて、サーバーを起動し直してください。');
+    const { request, input } = await requestInput(db, idParam(req, '申請'));
+    const catalog = await loadCatalog(db, request.vehicle_code);
+    if (!catalog) throw notFound('車両が登録されていません');
+    const body = isObj(req.body) ? req.body : {};
+    const instruction = typeof body.instruction === 'string' ? body.instruction.slice(0, 1000) : undefined;
+    const previous = isObj(body.previous) ? (body.previous as unknown as PartDefinition) : undefined;
+    const images = (Array.isArray(body.images) ? body.images : [])
+      .filter((i): i is ViewImage => isObj(i) && typeof i.label === 'string' && typeof i.data === 'string')
+      .slice(0, 8)
+      .map((i) => ({ label: i.label.slice(0, 50), data: i.data }));
+    try {
+      res.json(await ai.generate(catalog, input, { instruction, previous, images }));
+    } catch (e) {
+      if (e instanceof AiError) throw new HttpError(502, 'AI_ERROR', e.message);
+      throw e;
+    }
+  });
+  app.patch('/api/admin/part-requests/:id', requireAdmin, async (req, res) => {
+    res.json(await updateRequest(db, idParam(req, '申請'), isObj(req.body) ? req.body : {}));
+  });
+  app.get('/api/admin/part-requests/:id', requireAdmin, async (req, res) => {
+    const r = await getRequest(db, idParam(req, '申請'));
+    if (!r) throw notFound('申請が見つかりません');
+    res.json(r);
   });
 
   app.use('/api', () => {
@@ -218,7 +284,7 @@ export function createApp({ db, sessionSecret, cookieSecure = false, staticDir }
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) return void res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
     if (err instanceof SyntaxError && 'body' in err) return void res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'JSON の形が正しくありません', details: [] } });
-    if (isObj(err) && err.type === 'entity.too.large') return void res.status(413).json({ error: { code: 'VALIDATION_ERROR', message: 'ファイルが大きすぎます(2MBまで)', details: [] } });
+    if (isObj(err) && err.type === 'entity.too.large') return void res.status(413).json({ error: { code: 'VALIDATION_ERROR', message: '送る内容が大きすぎます(4MBまで)', details: [] } });
     console.error(err);
     res.status(500).json({ error: { code: 'SERVER_ERROR', message: 'サーバーでエラーが起きました。時間をおいてもう一度お試しください。', details: [] } });
   });

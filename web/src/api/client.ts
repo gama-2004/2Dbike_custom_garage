@@ -70,6 +70,32 @@ export interface ApiBuild {
   spec: Spec;
 }
 
+/** パーツの申請 */
+export interface PartRequest {
+  id: number;
+  vehicle_code: string;
+  vehicle_name: string;
+  slot_code: string | null;
+  title: string;
+  description: string;
+  has_image: boolean;
+  /** OPEN 受付中 / DONE 追加済み / REJECTED 見送り */
+  status: 'OPEN' | 'DONE' | 'REJECTED';
+  done_slot: string | null;
+  done_part: string | null;
+  admin_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** AI で作ったパーツ */
+export interface GeneratedPart {
+  definition: PartDefinition;
+  errors: string[];
+  memo: string;
+  model: string;
+}
+
 export const api = {
   vehicles: () => req<CatalogVehicle[]>('/vehicles', { timeout: 3000 }),
   catalog: (code: string) => req<CatalogJson>(`/vehicles/${encodeURIComponent(code)}/catalog`),
@@ -80,12 +106,34 @@ export const api = {
     rename: (id: number, name: string) => req<ApiBuild>(`/builds/${id}`, { method: 'PATCH', json: { name } }),
     remove: (id: number) => req<void>(`/builds/${id}`, { method: 'DELETE' }),
   },
+  partRequests: {
+    list: () => req<PartRequest[]>('/part-requests'),
+    create: (r: { vehicle_code: string; slot_code: string | null; title: string; description: string; image: string | null }) =>
+      req<PartRequest>('/part-requests', { method: 'POST', json: r, timeout: 30000 }),
+  },
   admin: {
+    requests: {
+      list: (status?: string) => req<{ ai: { model: string } | null; requests: PartRequest[] }>(`/admin/part-requests${status ? `?status=${status}` : ''}`),
+      imageUrl: (id: number) => `${BASE}/api/admin/part-requests/${id}/image`,
+      prompt: (id: number) => req<{ system: string; prompt: string }>(`/admin/part-requests/${id}/prompt`),
+      // AI は数分かかることがある
+      generate: (id: number, body: { instruction?: string; previous?: PartDefinition; images?: { label: string; data: string }[] }) =>
+        req<GeneratedPart>(`/admin/part-requests/${id}/generate`, { method: 'POST', json: body, timeout: 15 * 60 * 1000 }),
+      update: (id: number, status: 'OPEN' | 'REJECTED', admin_note: string) =>
+        req<PartRequest>(`/admin/part-requests/${id}`, { method: 'PATCH', json: { status, admin_note } }),
+    },
     me: () => req<{ login_id: string; name: string } | null>('/admin/me'),
     login: (login_id: string, password: string) => req<{ login_id: string; name: string }>('/admin/login', { method: 'POST', json: { login_id, password } }),
     logout: () => req<{ ok: true }>('/admin/logout', { method: 'POST', json: {} }),
     addVehicle: (def: CatalogJson, overwrite = false) => req<CatalogVehicle>(`/admin/vehicles${overwrite ? '?overwrite=true' : ''}`, { method: 'POST', json: def }),
-    addPart: (code: string, def: PartDefinition, overwrite = false) =>
-      req<CatalogJson>(`/admin/vehicles/${encodeURIComponent(code)}/parts${overwrite ? '?overwrite=true' : ''}`, { method: 'POST', json: def }),
+    addPart: (code: string, def: PartDefinition, overwrite = false, request?: { id: number; note: string }) => {
+      const q = new URLSearchParams();
+      if (overwrite) q.set('overwrite', 'true');
+      if (request) {
+        q.set('request', String(request.id));
+        if (request.note) q.set('note', request.note);
+      }
+      return req<CatalogJson>(`/admin/vehicles/${encodeURIComponent(code)}/parts${q.size ? `?${q}` : ''}`, { method: 'POST', json: def });
+    },
   },
 };

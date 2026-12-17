@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ApiError, api } from '../api/client';
+import { ApiError, api, type PartRequest } from '../api/client';
 import { useCatalog } from '../catalog';
 import { validatePartDefinition, validateVehicleDefinition, withPart, type CatalogJson, type PartDefinition } from '../catalog/definition';
 import { buildVehicle } from '../catalog/fromCatalog';
-import type { Vehicle } from '../catalog/types';
+import type { Spec, Vehicle } from '../catalog/types';
 import { BikeSvg } from '../components/BikeSvg';
-import { VIEWS, hasView, type View } from '../render/views';
+import { VIEWS, drawView, hasView, type View } from '../render/views';
+import { svgToPng } from '../logic/images';
 import { applyRules } from '../logic/constraints';
 import { navigate } from '../router';
 
@@ -187,10 +188,6 @@ function VehicleAdd({ onDone }: { onDone: () => Promise<void> }) {
             書き方はサンプルを見てください: <a href="samples/vehicle-naked.json" download>vehicle-naked.json</a>
             {' '}<button type="button" className="link-btn" onClick={() => void load('vehicle-naked.json(サンプル)', fetch('samples/vehicle-naked.json').then(async (r) => ({ data: await r.json() })))}>サンプルを読み込む</button>
           </p>
-          <p className="note">
-            正面・背面の図があるスーパースポーツでは、<code>svg_front</code>(正面から見た図)と <code>svg_rear</code>(背面から見た図)も書けます(なくても登録できます)。
-            書かなかった向きでは、そのパーツは描かれません。
-          </p>
           {file && <p className="note">選んだファイル: {file.name}</p>}
         </section>
         {file && (
@@ -336,6 +333,10 @@ function PartAdd({ onDone }: { onDone: () => Promise<void> }) {
             書き方はサンプルを見てください: <a href="samples/part-supersport-exhaust.json" download>part-supersport-exhaust.json</a>(スーパースポーツ用)
             {' '}<button type="button" className="link-btn" onClick={() => { setCode('V001'); void load('part-supersport-exhaust.json(サンプル)', fetch('samples/part-supersport-exhaust.json').then(async (r) => ({ data: await r.json() }))); }}>サンプルを読み込む</button>
           </p>
+          <p className="note">
+            正面・背面の図があるスーパースポーツでは、<code>svg_front</code>(正面から見た図)と <code>svg_rear</code>(背面から見た図)も書けます(なくても登録できます)。
+            書かなかった向きでは、そのパーツは描かれません。
+          </p>
           {file && <p className="note">選んだファイル: {file.name}</p>}
         </section>
         {file && (
@@ -362,7 +363,237 @@ function PartAdd({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-type Tab = 'vehicle' | 'part';
+/* ---------- パーツの申請(利用者の申請 → AI で作る → 確かめて登録) ---------- */
+const REQ_STATUS: Record<PartRequest['status'], string> = { OPEN: '受付中', DONE: '追加済み', REJECTED: '見送り' };
+const REQ_FILTERS: [string, string][] = [['OPEN', '受付中'], ['DONE', '追加済み'], ['REJECTED', '見送り'], ['', 'すべて']];
+const shortDate = (s: string) => new Date(s).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** AI に見せる図(PNG)。前回の案があれば、それを付けた図 */
+async function viewImages(v: Vehicle, spec: Spec, prefix: string) {
+  const out: { label: string; data: string }[] = [];
+  for (const x of VIEWS) {
+    if (x.id === 'left' || !hasView(v, x.id)) continue;
+    out.push({ label: `${prefix}(${x.label})`, data: await svgToPng(drawView(v, spec, x.id)) });
+  }
+  return out;
+}
+
+function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
+  const catalogs = useCatalog((c) => c.catalogs);
+  const [filter, setFilter] = useState('OPEN');
+  const [data, setData] = useState<{ ai: { model: string } | null; requests: PartRequest[] } | null>(null);
+  const [selId, setSelId] = useState<number | null>(null);
+  const [json, setJson] = useState('');
+  const [memo, setMemo] = useState('');
+  const [instruction, setInstruction] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<'' | 'ai' | 'save' | 'reject' | 'copy'>('');
+  const [msg, setMsg] = useState<Msg>(null);
+
+  const refresh = async (f = filter) => {
+    try {
+      setData(await api.admin.requests.list(f));
+    } catch (e) {
+      setMsg({ kind: 'err', text: errText(e) });
+    }
+  };
+  useEffect(() => {
+    void refresh(filter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter]);
+
+  const sel = data?.requests.find((r) => r.id === selId) ?? null;
+  const catalog = sel ? catalogs[sel.vehicle_code] : undefined;
+  const choose = (r: PartRequest) => {
+    setSelId(r.id);
+    setJson('');
+    setMemo('');
+    setInstruction('');
+    setNote(r.admin_note ?? '');
+    setMsg(null);
+  };
+
+  // 貼り付け・AI の答え(JSON)を読んで検証する
+  const parsed = useMemo(() => {
+    if (!json.trim()) return null;
+    try {
+      return { data: JSON.parse(json) as unknown };
+    } catch (e) {
+      return { error: `JSON として読めません: ${e instanceof Error ? e.message : ''}` };
+    }
+  }, [json]);
+  const errors = useMemo(() => (parsed?.data !== undefined && catalog ? validatePartDefinition(parsed.data, catalog) : []), [parsed, catalog]);
+  const def = parsed?.data !== undefined && catalog && errors.length === 0 ? (parsed.data as PartDefinition) : null;
+  const preview = useMemo(() => {
+    if (!def || !catalog) return null;
+    const v = buildVehicle(withPart(catalog, def));
+    return { v, spec: applyRules(v, { ...v.defaults, [def.slot.code]: def.part.code }).spec };
+  }, [def, catalog]);
+
+  const generate = async () => {
+    if (!sel || !catalog) return;
+    setBusy('ai');
+    setMsg(null);
+    try {
+      const base = buildVehicle(catalog);
+      const images = preview ? await viewImages(preview.v, preview.spec, '前回の案を付けた図') : await viewImages(base, base.defaults, '今の標準仕様の図');
+      const r = await api.admin.requests.generate(sel.id, { instruction: instruction.trim() || undefined, previous: def ?? undefined, images });
+      setJson(JSON.stringify(r.definition, null, 2));
+      setMemo(r.memo);
+      setMsg(r.errors.length ? { kind: 'err', text: '作りましたが、検証で引っかかりました。指示を足して作り直すか、JSON を直してください。' } : { kind: 'ok', text: `作りました(${r.model})。図を確かめて、よければ登録してください。` });
+    } catch (e) {
+      setMsg({ kind: 'err', text: errText(e) });
+    } finally {
+      setBusy('');
+    }
+  };
+  const copyPrompt = async () => {
+    if (!sel) return;
+    setBusy('copy');
+    try {
+      const p = await api.admin.requests.prompt(sel.id);
+      await navigator.clipboard.writeText(`${p.system}\n\n---\n\n${p.prompt}\n\n答えは、次の項目を持つ JSON だけで返してください: slot_code, slot_name, code, name, weight_diff_kg, price_yen, svg, svg_front, svg_rear, memo`);
+      setMsg({ kind: 'ok', text: '指示文をコピーしました。claude.ai などに貼り(参考画像があれば一緒に添付)、返ってきた JSON を下の欄に貼ってください。' });
+    } catch (e) {
+      setMsg({ kind: 'err', text: e instanceof ApiError ? errText(e) : 'コピーできませんでした' });
+    } finally {
+      setBusy('');
+    }
+  };
+  /** AI の答えの形(slot_code など)を貼ったときは、パーツ定義の形に直す */
+  const normalize = () => {
+    const d = parsed?.data as Record<string, unknown> | undefined;
+    if (!d || !catalog || 'part' in d || typeof d.slot_code !== 'string') return;
+    const known = catalog.slots.some((x) => x.code === d.slot_code);
+    const part: Record<string, unknown> = { code: d.code, name: d.name, weight_diff_kg: d.weight_diff_kg, price_yen: d.price_yen, svg: d.svg };
+    if (typeof d.svg_front === 'string' && d.svg_front.trim()) part.svg_front = d.svg_front;
+    if (typeof d.svg_rear === 'string' && d.svg_rear.trim()) part.svg_rear = d.svg_rear;
+    if (typeof d.memo === 'string') setMemo(d.memo);
+    setJson(JSON.stringify({ slot: known ? { code: d.slot_code } : { code: d.slot_code, name: d.slot_name }, part }, null, 2));
+  };
+  const register = async () => {
+    if (!sel || !def) return;
+    setBusy('save');
+    setMsg(null);
+    try {
+      await api.admin.addPart(sel.vehicle_code, def, false, { id: sel.id, note: note.trim() });
+      await onDone();
+      setMsg({ kind: 'ok', text: `登録しました。「${sel.vehicle_name}」に「${def.part.name}」が増え、申請は「追加済み」になりました。` });
+      setJson('');
+      setSelId(null);
+      await refresh();
+    } catch (e) {
+      setMsg({ kind: 'err', text: errText(e) });
+    } finally {
+      setBusy('');
+    }
+  };
+  const reject = async (status: 'OPEN' | 'REJECTED') => {
+    if (!sel) return;
+    if (status === 'REJECTED' && !note.trim()) return setMsg({ kind: 'err', text: '見送るときは、利用者へのひとこと(理由)を書いてください' });
+    setBusy('reject');
+    try {
+      await api.admin.requests.update(sel.id, status, note.trim());
+      setMsg({ kind: 'ok', text: status === 'REJECTED' ? '見送りにしました' : '受付中に戻しました' });
+      setSelId(null);
+      await refresh();
+    } catch (e) {
+      setMsg({ kind: 'err', text: errText(e) });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="admin-grid">
+      <div className="col">
+        <section className="panel">
+          <h2 className="panel-title">届いた申請</h2>
+          <div className="chips">
+            {REQ_FILTERS.map(([f, label]) => (
+              <button key={f} type="button" className="chip" aria-pressed={filter === f} onClick={() => { setFilter(f); setSelId(null); }}>{label}</button>
+            ))}
+          </div>
+          <p className="note">
+            {data?.ai ? `AI: 使えます(${data.ai.model})。「AIで作る」でパーツを作れます。` : 'AI: サーバーに API キーがないので使えません。「指示文をコピー」で claude.ai などに貼って作り、答えを貼り付けてください。'}
+          </p>
+          {!data ? <p className="empty">読み込んでいます…</p> : data.requests.length === 0 ? <p className="empty">この状態の申請はありません。</p> : (
+            <ul className="req-list">
+              {data.requests.map((r) => (
+                <li key={r.id}>
+                  <button type="button" className="req-item" aria-pressed={r.id === selId} onClick={() => choose(r)}>
+                    <span className={`req-status ${r.status.toLowerCase()}`}>{REQ_STATUS[r.status]}</span>
+                    <b>{r.title}</b>
+                    <small>#{r.id} ・ {r.vehicle_name} ・ {r.slot_code ?? 'おまかせ'}{r.has_image ? ' ・ 画像あり' : ''} ・ {shortDate(r.created_at)}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {sel && (
+          <section className="panel">
+            <h2 className="panel-title">申請 #{sel.id}「{sel.title}」</h2>
+            <table className="diff">
+              <tbody>
+                <tr><th>車両</th><td>{sel.vehicle_name}({sel.vehicle_code})</td></tr>
+                <tr><th>部位</th><td>{sel.slot_code ? `${catalog?.slots.find((x) => x.code === sel.slot_code)?.name ?? ''}(${sel.slot_code})` : 'おまかせ'}</td></tr>
+                <tr><th>状態</th><td>{REQ_STATUS[sel.status]}{sel.done_part ? `(${sel.done_slot}.${sel.done_part})` : ''}</td></tr>
+                <tr><th>申請日時</th><td>{shortDate(sel.created_at)}</td></tr>
+              </tbody>
+            </table>
+            <p className="req-desc">{sel.description}</p>
+            {sel.has_image && <img className="req-image" src={api.admin.requests.imageUrl(sel.id)} alt="利用者の参考画像" />}
+          </section>
+        )}
+        {sel && (
+          <section className="panel">
+            <h2 className="panel-title">AI で作る</h2>
+            <label className="field">
+              <span>AI への指示(なくてもよい。作り直すときは直してほしい点を書く)</span>
+              <textarea id="req-instruction" className="text" rows={3} maxLength={1000} placeholder="例: もっと短く。先端を銀色に。" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+            </label>
+            <div className="row-end">
+              <button type="button" className="btn" disabled={!!busy} onClick={() => void copyPrompt()}>{busy === 'copy' ? 'コピー中…' : '指示文をコピー'}</button>
+              <button type="button" className="btn primary" disabled={!!busy || !data?.ai || !catalog} onClick={() => void generate()}>
+                {busy === 'ai' ? 'AI が作っています…(数分かかることがあります)' : def ? 'この案を直して作り直す' : 'AIで作る'}
+              </button>
+            </div>
+            <label className="field">
+              <span>パーツ定義(JSON)。AI の答えがここに入ります。手で直したり、claude.ai の答えを貼ったりもできます</span>
+              <textarea id="req-json" className="text mono" rows={8} spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} onBlur={normalize} />
+            </label>
+            {memo && <p className="note">AI のメモ: {memo}</p>}
+            {parsed && <CheckTable groups={PART_CHECKS} errors={errors} fileError={parsed.error} />}
+          </section>
+        )}
+      </div>
+      <div className="col">
+        <section className="panel">
+          <h2 className="panel-title">プレビュー(標準仕様にこのパーツを付けた図)</h2>
+          {preview ? <Preview vehicle={preview.v} spec={preview.spec} /> : <p className="empty">申請を選んで AI で作ると、ここに図が出ます。</p>}
+        </section>
+        {msg && <p className={`msg${msg.kind === 'err' ? ' err' : ''}`} role={msg.kind === 'err' ? 'alert' : 'status'}>{msg.text}</p>}
+        {sel && (
+          <section className="panel">
+            <label className="field">
+              <span>利用者へのひとこと(申請一覧に出ます。見送るときは理由を書く)</span>
+              <input id="req-note" className="text" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <div className="row-end">
+              {sel.status === 'OPEN'
+                ? <button type="button" className="btn danger" disabled={!!busy} onClick={() => void reject('REJECTED')}>見送る</button>
+                : <button type="button" className="btn" disabled={!!busy} onClick={() => void reject('OPEN')}>受付中に戻す</button>}
+              <button type="button" className="btn primary" disabled={!def || !!busy} onClick={() => void register()}>{busy === 'save' ? '登録中…' : '登録して追加済みにする'}</button>
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type Tab = 'vehicle' | 'part' | 'request';
 
 /** 管理者用のヘッダー。利用者画面へのメニューは置かず、利用者画面は別のタブで開く */
 function AdminHeader({ admin, tab, onTab, onLogout }: { admin?: Admin | null; tab?: Tab; onTab?: (t: Tab) => void; onLogout?: () => void }) {
@@ -376,6 +607,7 @@ function AdminHeader({ admin, tab, onTab, onLogout }: { admin?: Admin | null; ta
         <nav aria-label="管理メニュー" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'vehicle'} onClick={() => onTab('vehicle')}>ベース車両追加</button>
           <button type="button" role="tab" aria-selected={tab === 'part'} onClick={() => onTab('part')}>パーツ追加</button>
+          <button type="button" role="tab" aria-selected={tab === 'request'} onClick={() => onTab('request')}>パーツ申請</button>
         </nav>
       )}
       <div className="admin-tools">
@@ -391,7 +623,7 @@ function AdminHeader({ admin, tab, onTab, onLogout }: { admin?: Admin | null; ta
   );
 }
 
-/** 管理画面(/admin): ログイン(SCR-05)、ベース車両追加(SCR-06)、パーツ追加(SCR-07) */
+/** 管理画面(/admin): ログイン(SCR-05)、ベース車両追加(SCR-06)、パーツ追加(SCR-07)、パーツ申請 */
 export function AdminPage() {
   const source = useCatalog((c) => c.source);
   const reload = useCatalog((c) => c.load);
@@ -426,8 +658,10 @@ export function AdminPage() {
   else {
     body = (
       <div className="page wide">
-        <h1 className="page-title">{tab === 'vehicle' ? 'ベース車両追加' : 'パーツ追加'}</h1>
-        {tab === 'vehicle' ? <VehicleAdd onDone={reload} /> : <PartAdd onDone={reload} />}
+        <h1 className="page-title">{{ vehicle: 'ベース車両追加', part: 'パーツ追加', request: 'パーツ申請' }[tab]}</h1>
+        {tab === 'vehicle' && <VehicleAdd onDone={reload} />}
+        {tab === 'part' && <PartAdd onDone={reload} />}
+        {tab === 'request' && <PartRequests onDone={reload} />}
       </div>
     );
   }

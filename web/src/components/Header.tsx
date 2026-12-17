@@ -7,6 +7,7 @@ const NAV: [Route, string][] = [
   ['custom', 'カスタム'],
   ['compare', '比較'],
   ['mypage', 'マイページ'],
+  ['request', 'パーツ申請'],
 ];
 
 export function Header() {

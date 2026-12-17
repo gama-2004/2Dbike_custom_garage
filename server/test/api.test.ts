@@ -11,6 +11,8 @@ import { BUILTIN, buildVehicle } from '../../web/src/catalog/fromCatalog';
 import { totalPrice } from '../../web/src/logic/price';
 import { createApp } from '../src/app';
 import { syncBuiltinParts, upgradeSchema } from '../src/catalogRepo';
+import { toDefinition, type PartAi, type GenerateOptions, type RequestInput } from '../src/partAi';
+import { validatePartDefinition } from '../../web/src/catalog/definition';
 import { config } from '../src/config';
 import { createPool, exec, type Db } from '../src/db';
 import { initDatabase } from '../src/initDb';
@@ -30,6 +32,20 @@ try {
   console.warn('MySQL につながらないので、API のテストを飛ばします');
 }
 
+/** 本物の AI の代わり(呼ばれた内容を覚えて、決まったパーツを返す) */
+const aiCalls: { input: RequestInput; opts?: GenerateOptions }[] = [];
+const fakeAi: PartAi = {
+  model: 'fake',
+  async generate(catalog, input, opts) {
+    aiCalls.push({ input, opts });
+    const definition = toDefinition(catalog, {
+      slot_code: input.slot_code ?? 'exhaust', slot_name: '', code: 'aiexhaust', name: 'AIマフラー', weight_diff_kg: -1.23, price_yen: 98000,
+      svg: '<rect x="280" y="300" width="90" height="24" rx="10" fill="{{accent}}"/>', svg_front: '', svg_rear: '<ellipse cx="456" cy="318" rx="16" ry="14" fill="#222"/>', memo: 'テスト',
+    });
+    return { definition, errors: validatePartDefinition(definition, catalog), memo: 'テスト', model: 'fake' };
+  },
+};
+
 describe.skipIf(!reachable)('API', () => {
   let db: Db;
   let app: ReturnType<typeof createApp>;
@@ -38,7 +54,7 @@ describe.skipIf(!reachable)('API', () => {
     await initDatabase({ database: DB, reset: true, admin: { login_id: 'admin', name: '管理者', password: 'admin-pass-1234' } });
     db = createPool(DB);
     await exec(db, 'INSERT INTO T_admins (login_id, password_hash, name) VALUES (?, ?, ?)', ['locktest', await bcrypt.hash('right-password', 4), 'ロック確認']);
-    app = createApp({ db, sessionSecret: 'test-secret' });
+    app = createApp({ db, sessionSecret: 'test-secret', ai: fakeAi });
   });
   afterAll(async () => {
     await db?.end();
@@ -209,9 +225,81 @@ describe.skipIf(!reachable)('API', () => {
     });
   });
 
-  test('古いデータベース(正面・背面の列がない)に、起動時に列を足す', async () => {
+  describe('パーツの申請', () => {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
+
+    test('利用者が申請し、管理者が AI で作って登録すると「追加済み」になる', async () => {
+      const user = request(app);
+      await user.post('/api/part-requests').send({ vehicle_code: 'V001', title: 'x' }).expect(400);
+      const bad = await user.post('/api/part-requests').set('X-Owner-Key', OWNER).send({ vehicle_code: 'V001', title: '', description: '' }).expect(400);
+      expect(bad.body.error.details.length).toBe(2);
+      const { body: created } = await user.post('/api/part-requests').set('X-Owner-Key', OWNER)
+        .send({ vehicle_code: 'V001', slot_code: 'exhaust', title: '短いアップマフラー', description: 'シートの下から短く出る、黒いマフラー', image: PNG }).expect(201);
+      expect(created).toMatchObject({ status: 'OPEN', has_image: true, slot_code: 'exhaust', vehicle_name: 'スーパースポーツ' });
+      // 本人のぶんだけ見える
+      expect((await user.get('/api/part-requests').set('X-Owner-Key', OWNER)).body.map((r: { id: number }) => r.id)).toContain(created.id);
+      expect((await user.get('/api/part-requests').set('X-Owner-Key', OTHER)).body).toEqual([]);
+      // 管理者だけが一覧・画像・AI を使える
+      await user.get('/api/admin/part-requests').expect(401);
+      await user.post(`/api/admin/part-requests/${created.id}/generate`).send({}).expect(401);
+      const admin = await login();
+      const list = (await admin.get('/api/admin/part-requests?status=OPEN').expect(200)).body;
+      expect(list.ai).toEqual({ model: 'fake' });
+      expect(list.requests[0].id).toBe(created.id);
+      const img = await admin.get(`/api/admin/part-requests/${created.id}/image`).expect(200);
+      expect(img.headers['content-type']).toBe('image/png');
+      const prompt = (await admin.get(`/api/admin/part-requests/${created.id}/prompt`).expect(200)).body;
+      expect(prompt.prompt).toContain('短いアップマフラー');
+      expect(prompt.prompt).toContain('<g data-part="exhaust">');
+
+      const gen = (await admin.post(`/api/admin/part-requests/${created.id}/generate`)
+        .send({ instruction: 'もっと短く', images: [{ label: '今の図(右側面)', data: PNG }] }).expect(200)).body;
+      expect(gen.errors).toEqual([]);
+      expect(gen.definition.part).toMatchObject({ code: 'aiexhaust', weight_diff_kg: -1.2 });
+      expect(gen.definition.part.svg_front).toBeUndefined();
+      const call = aiCalls.at(-1)!;
+      expect(call.input.image?.media_type).toBe('image/png');
+      expect(call.opts).toMatchObject({ instruction: 'もっと短く', images: [{ label: '今の図(右側面)' }] });
+
+      await admin.post(`/api/admin/vehicles/V001/parts?request=${created.id}&note=${encodeURIComponent('追加しました')}`).send(gen.definition).expect(201);
+      const mine = (await user.get('/api/part-requests').set('X-Owner-Key', OWNER)).body.find((r: { id: number }) => r.id === created.id);
+      expect(mine).toMatchObject({ status: 'DONE', done_slot: 'exhaust', done_part: 'aiexhaust', admin_note: '追加しました' });
+      // 同じコードはもうあるので、次に作ると番号が付く
+      const again = (await admin.post(`/api/admin/part-requests/${created.id}/generate`).send({}).expect(200)).body;
+      expect(again.definition.part.code).toBe('aiexhaust2');
+    });
+
+    test('見送る・別の車両の申請では登録しない・受付中の上限', async () => {
+      const admin = await login();
+      const { body: r } = await request(app).post('/api/part-requests').set('X-Owner-Key', OTHER).send({ vehicle_code: 'V002', title: 'ロケット', description: '空を飛ぶ' }).expect(201);
+      expect((await admin.patch(`/api/admin/part-requests/${r.id}`).send({ status: 'REJECTED', admin_note: 'バイクの部品として描けないため' }).expect(200)).body)
+        .toMatchObject({ status: 'REJECTED', admin_note: 'バイクの部品として描けないため' });
+      await admin.patch(`/api/admin/part-requests/${r.id}`).send({ status: 'DONE' }).expect(400);
+      const side: PartDefinition = { slot: { code: 'exhaust' }, part: { code: 'zz1', name: 'Z', weight_diff_kg: 0, price_yen: 1, svg: '<rect x="1" y="1" width="2" height="2"/>' } };
+      await admin.post(`/api/admin/vehicles/V001/parts?request=${r.id}`).send(side).expect(400);
+      // 失敗したら、パーツも追加されていない
+      expect(((await request(app).get('/api/vehicles/V001/catalog')).body as CatalogJson).slots.find((s) => s.code === 'exhaust')!.parts.some((p) => p.code === 'zz1')).toBe(false);
+      await admin.get('/api/admin/part-requests/99999/image').expect(404);
+      for (let i = 0; i < 10; i++) await request(app).post('/api/part-requests').set('X-Owner-Key', OTHER).send({ vehicle_code: 'V002', title: `t${i}`, description: 'd' });
+      const over = await request(app).post('/api/part-requests').set('X-Owner-Key', OTHER).send({ vehicle_code: 'V002', title: 'over', description: 'd' }).expect(400);
+      expect(over.body.error.message).toContain('10件');
+    });
+
+    test('AI がないサーバーでは、作る API は 503(指示文は使える)', async () => {
+      const noAi = createApp({ db, sessionSecret: 'test-secret' });
+      const agent = request.agent(noAi);
+      await agent.post('/api/admin/login').send({ login_id: 'admin', password: 'admin-pass-1234' }).expect(200);
+      const id = (await agent.get('/api/admin/part-requests').expect(200)).body.requests[0].id;
+      expect((await agent.get('/api/admin/part-requests')).body.ai).toBeNull();
+      expect((await agent.post(`/api/admin/part-requests/${id}/generate`).send({}).expect(503)).body.error.code).toBe('AI_UNAVAILABLE');
+      await agent.get(`/api/admin/part-requests/${id}/prompt`).expect(200);
+    });
+  });
+
+  test('古いデータベース(正面・背面の列や申請のテーブルがない)に、起動時に足す', async () => {
     await exec(db, 'ALTER TABLE T_parts DROP COLUMN svg_rear, DROP COLUMN svg_front');
-    expect(await upgradeSchema(db)).toEqual(['T_parts.svg_front', 'T_parts.svg_rear']);
+    await exec(db, 'DROP TABLE T_part_requests');
+    expect(await upgradeSchema(db)).toEqual(['T_parts.svg_front', 'T_parts.svg_rear', 'T_part_requests']);
     expect(await upgradeSchema(db)).toEqual([]);
     await request(app).get('/api/vehicles/V001/catalog').expect(200);
   });

@@ -4,6 +4,7 @@ import { AdminPage } from './pages/AdminPage';
 import { ComparePage } from './pages/ComparePage';
 import { CustomizePage } from './pages/CustomizePage';
 import { MyPage } from './pages/MyPage';
+import { RequestPage } from './pages/RequestPage';
 import { SelectPage } from './pages/SelectPage';
 import { TopPage } from './pages/TopPage';
 import { useRoute } from './router';
@@ -30,6 +31,7 @@ export function App() {
         {route === 'custom' && <CustomizePage />}
         {route === 'compare' && <ComparePage />}
         {route === 'mypage' && <MyPage />}
+        {route === 'request' && <RequestPage />}
       </main>
     </>
   );

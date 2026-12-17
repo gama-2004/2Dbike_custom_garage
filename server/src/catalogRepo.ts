@@ -4,6 +4,7 @@ import { RE, validatePartDefinition } from '../../web/src/catalog/definition';
 import { builtinCatalog } from '../../web/src/catalog/fromCatalog';
 import type { Spec } from '../../web/src/catalog/types';
 import { exec, one, rows, type Conn } from './db';
+import { createTableSql, schemaSql } from './schema';
 import { HttpError, badRequest, notFound } from './errors';
 
 /** 車両の中の、コード → ID の対応 */
@@ -252,6 +253,7 @@ export async function saveCatalog(c: Conn, def: CatalogJson, overwrite = false):
 /**
  * 古いデータベースに、あとから増えた列を足す(起動時に呼ぶ)。
  * - T_parts.svg_front / svg_rear: 追加パーツの正面・背面の描画データ
+ * - T_part_requests: パーツの申請
  */
 export async function upgradeSchema(c: Conn): Promise<string[]> {
   const added: string[] = [];
@@ -264,6 +266,12 @@ export async function upgradeSchema(c: Conn): Promise<string[]> {
     if (found) continue;
     await exec(c, `ALTER TABLE T_parts ADD COLUMN ${name} ${def}`);
     added.push(`T_parts.${name}`);
+  }
+  for (const table of ['T_part_requests']) {
+    const found = await one(c, 'SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table]);
+    if (found) continue;
+    await exec(c, createTableSql(schemaSql(), table));
+    added.push(table);
   }
   return added;
 }

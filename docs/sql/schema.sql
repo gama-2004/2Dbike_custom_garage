@@ -171,3 +171,26 @@ CREATE TABLE T_admins (
   PRIMARY KEY (admin_id),
   UNIQUE KEY uq_admins_login (login_id)
 ) ENGINE=InnoDB COMMENT='管理者';
+
+-- 13. パーツの申請(利用者が文と画像で「こんなパーツがほしい」と送る。管理者が AI で作って追加する)
+CREATE TABLE T_part_requests (
+  request_id  INT           NOT NULL AUTO_INCREMENT COMMENT '申請ID',
+  owner_key   CHAR(36)      NOT NULL COMMENT '申請した利用者キー',
+  vehicle_id  INT           NOT NULL COMMENT '車両ID',
+  slot_code   VARCHAR(20)   NULL     COMMENT '希望の部位(おまかせは NULL)',
+  title       VARCHAR(50)   NOT NULL COMMENT 'ほしいパーツ(ひとこと)',
+  description VARCHAR(1000) NOT NULL COMMENT 'くわしい説明',
+  image       MEDIUMBLOB    NULL     COMMENT '参考画像',
+  image_type  VARCHAR(20)   NULL     COMMENT '参考画像の形式(image/jpeg など)',
+  status      VARCHAR(10)   NOT NULL DEFAULT 'OPEN' COMMENT '状態(OPEN 受付中 / DONE 追加済み / REJECTED 見送り)',
+  done_slot   VARCHAR(20)   NULL     COMMENT '追加したパーツの部位コード',
+  done_part   VARCHAR(20)   NULL     COMMENT '追加したパーツのコード',
+  admin_note  VARCHAR(200)  NULL     COMMENT '管理者からのひとこと',
+  created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '申請日時',
+  updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新日時',
+  PRIMARY KEY (request_id),
+  KEY ix_part_requests_owner (owner_key, created_at),
+  KEY ix_part_requests_status (status, created_at),
+  CONSTRAINT fk_part_requests_vehicle FOREIGN KEY (vehicle_id) REFERENCES T_vehicles (vehicle_id),
+  CONSTRAINT ck_part_requests_status CHECK (status IN ('OPEN', 'DONE', 'REJECTED'))
+) ENGINE=InnoDB COMMENT='パーツの申請';

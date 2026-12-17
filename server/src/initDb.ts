@@ -2,17 +2,11 @@
 import bcrypt from 'bcryptjs';
 import mysql from 'mysql2/promise';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { builtinCatalog } from '../../web/src/catalog/fromCatalog';
 import { saveCatalog } from './catalogRepo';
 import { config } from './config';
 import { connectionHint, createPool, exec, tx } from './db';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-// 配布用のフォルダでは SCHEMA_PATH で SQL の場所を指定する
-const schemaPath = () => (process.env.SCHEMA_PATH ? path.resolve(process.env.SCHEMA_PATH) : path.resolve(here, '../../docs/sql/schema.sql'));
+import { schemaSql } from './schema';
 
 export async function initDatabase(opts: { database: string; reset: boolean; admin?: { login_id: string; name: string; password: string } }) {
   if (!/^[A-Za-z0-9_]+$/.test(opts.database)) throw new Error(`データベース名「${opts.database}」には英数字と _ だけを使ってください`);
@@ -23,7 +17,7 @@ export async function initDatabase(opts: { database: string; reset: boolean; adm
       throw new Error(`データベース「${opts.database}」はもうあります。作り直すときは npm run db:reset を使ってください(保存したカスタムも消えます)。`);
     }
     if (opts.reset) await root.query(`DROP DATABASE IF EXISTS \`${opts.database}\``);
-    const sql = readFileSync(schemaPath(), 'utf8').replace(/\bcustom_garage\b/g, opts.database);
+    const sql = schemaSql().replace(/\bcustom_garage\b/g, opts.database);
     await root.query(sql);
   } finally {
     await root.end();

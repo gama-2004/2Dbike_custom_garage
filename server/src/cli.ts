@@ -38,6 +38,8 @@ function envFile() {
     'STATIC_DIR=web',
     'SCHEMA_PATH=app/schema.sql',
     'OPEN_BROWSER=true',
+    '# パーツ申請を AI(Claude)で作るときの API キー。空なら管理画面で指示文をコピーして使う(インターネットが必要)',
+    'ANTHROPIC_API_KEY=',
     '',
   ].join('\r\n');
 }
