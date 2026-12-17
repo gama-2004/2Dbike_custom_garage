@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ApiError, api, type PartRequest } from '../api/client';
 import { useCatalog } from '../catalog';
 import { validatePartDefinition, validateVehicleDefinition, withPart, type CatalogJson, type PartDefinition } from '../catalog/definition';
+import { readAnswer } from '../catalog/aiAnswer';
 import { buildVehicle } from '../catalog/fromCatalog';
 import type { Spec, Vehicle } from '../catalog/types';
 import { BikeSvg } from '../components/BikeSvg';
 import { VIEWS, drawView, hasView, type View } from '../render/views';
-import { svgToPng } from '../logic/images';
+import { copyText, download, sheetPng, svgToPng } from '../logic/images';
 import { applyRules } from '../logic/constraints';
 import { navigate } from '../router';
 
@@ -389,6 +390,8 @@ function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<'' | 'ai' | 'save' | 'reject' | 'copy'>('');
   const [msg, setMsg] = useState<Msg>(null);
+  /** 自動でコピーできなかったときに見せる指示文 */
+  const [manual, setManual] = useState('');
 
   const refresh = async (f = filter) => {
     try {
@@ -411,17 +414,11 @@ function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
     setInstruction('');
     setNote(r.admin_note ?? '');
     setMsg(null);
+    setManual('');
   };
 
-  // 貼り付け・AI の答え(JSON)を読んで検証する
-  const parsed = useMemo(() => {
-    if (!json.trim()) return null;
-    try {
-      return { data: JSON.parse(json) as unknown };
-    } catch (e) {
-      return { error: `JSON として読めません: ${e instanceof Error ? e.message : ''}` };
-    }
-  }, [json]);
+  // 貼り付け・AI の答え(JSON)を読んで検証する。claude.ai の答えの形(slot_code など)なら、パーツ定義の形に直して読む
+  const parsed = useMemo(() => (json.trim() ? readAnswer(json, catalog) : null), [json, catalog]);
   const errors = useMemo(() => (parsed?.data !== undefined && catalog ? validatePartDefinition(parsed.data, catalog) : []), [parsed, catalog]);
   const def = parsed?.data !== undefined && catalog && errors.length === 0 ? (parsed.data as PartDefinition) : null;
   const preview = useMemo(() => {
@@ -450,26 +447,29 @@ function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
   const copyPrompt = async () => {
     if (!sel) return;
     setBusy('copy');
+    setManual('');
     try {
-      const p = await api.admin.requests.prompt(sel.id);
-      await navigator.clipboard.writeText(`${p.system}\n\n---\n\n${p.prompt}\n\n答えは、次の項目を持つ JSON だけで返してください: slot_code, slot_name, code, name, weight_diff_kg, price_yen, svg, svg_front, svg_rear, memo`);
-      setMsg({ kind: 'ok', text: '指示文をコピーしました。claude.ai などに貼り(参考画像があれば一緒に添付)、返ってきた JSON を下の欄に貼ってください。' });
+      const { text } = await api.admin.requests.prompt(sel.id);
+      if (await copyText(text)) setMsg({ kind: 'ok', text: '指示文をコピーしました。claude.ai の新しいチャットに貼ってください。' });
+      else {
+        setManual(text);
+        setMsg({ kind: 'err', text: '自動でコピーできませんでした。下の欄の文を全部選んで(Ctrl+A)、コピー(Ctrl+C)してください。' });
+      }
     } catch (e) {
-      setMsg({ kind: 'err', text: e instanceof ApiError ? errText(e) : 'コピーできませんでした' });
+      setMsg({ kind: 'err', text: errText(e) });
     } finally {
       setBusy('');
     }
   };
-  /** AI の答えの形(slot_code など)を貼ったときは、パーツ定義の形に直す */
-  const normalize = () => {
-    const d = parsed?.data as Record<string, unknown> | undefined;
-    if (!d || !catalog || 'part' in d || typeof d.slot_code !== 'string') return;
-    const known = catalog.slots.some((x) => x.code === d.slot_code);
-    const part: Record<string, unknown> = { code: d.code, name: d.name, weight_diff_kg: d.weight_diff_kg, price_yen: d.price_yen, svg: d.svg };
-    if (typeof d.svg_front === 'string' && d.svg_front.trim()) part.svg_front = d.svg_front;
-    if (typeof d.svg_rear === 'string' && d.svg_rear.trim()) part.svg_rear = d.svg_rear;
-    if (typeof d.memo === 'string') setMemo(d.memo);
-    setJson(JSON.stringify({ slot: known ? { code: d.slot_code } : { code: d.slot_code, name: d.slot_name }, part }, null, 2));
+  /** claude.ai に添付する図(標準の図。案があれば、それを付けた図も)を1枚の PNG で保存する */
+  const saveViews = async () => {
+    if (!sel || !catalog) return;
+    const base = buildVehicle(catalog);
+    const items: { label: string; inner: string }[] = [];
+    for (const [v, spec, prefix] of [[base, base.defaults, '標準'], ...(preview ? [[preview.v, preview.spec, '今の案']] : [])] as [Vehicle, Spec, string][]) {
+      for (const x of VIEWS) if (x.id !== 'left' && hasView(v, x.id)) items.push({ label: `${prefix}(${x.label})`, inner: drawView(v, spec, x.id) });
+    }
+    download(await sheetPng(items), `request-${sel.id}-${preview ? 'draft' : 'base'}.png`);
   };
   const register = async () => {
     if (!sel || !def) return;
@@ -515,7 +515,9 @@ function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
             ))}
           </div>
           <p className="note">
-            {data?.ai ? `AI: 使えます(${data.ai.model})。「AIで作る」でパーツを作れます。` : 'AI: サーバーに API キーがないので使えません。「指示文をコピー」で claude.ai などに貼って作り、答えを貼り付けてください。'}
+            {data?.ai
+              ? `AI: サーバーから直接使えます(${data.ai.model}、1回ごとに料金がかかります)。お金をかけないときは「指示文をコピー」で claude.ai を使えます。`
+              : 'AI: 「指示文をコピー」→ claude.ai に貼る → 答えを貼る、の手順で作ります(お金はかかりません)。'}
           </p>
           {!data ? <p className="empty">読み込んでいます…</p> : data.requests.length === 0 ? <p className="empty">この状態の申請はありません。</p> : (
             <ul className="req-list">
@@ -549,21 +551,42 @@ function PartRequests({ onDone }: { onDone: () => Promise<void> }) {
         {sel && (
           <section className="panel">
             <h2 className="panel-title">AI で作る</h2>
-            <label className="field">
-              <span>AI への指示(なくてもよい。作り直すときは直してほしい点を書く)</span>
-              <textarea id="req-instruction" className="text" rows={3} maxLength={1000} placeholder="例: もっと短く。先端を銀色に。" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
-            </label>
-            <div className="row-end">
-              <button type="button" className="btn" disabled={!!busy} onClick={() => void copyPrompt()}>{busy === 'copy' ? 'コピー中…' : '指示文をコピー'}</button>
-              <button type="button" className="btn primary" disabled={!!busy || !data?.ai || !catalog} onClick={() => void generate()}>
-                {busy === 'ai' ? 'AI が作っています…(数分かかることがあります)' : def ? 'この案を直して作り直す' : 'AIで作る'}
-              </button>
+            {!data?.ai && (
+              <ol className="howto">
+                <li>「指示文をコピー」を押す</li>
+                <li>
+                  <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai ↗</a> で新しいチャットを開き、貼り付ける。
+                  {sel.has_image ? '「参考画像を保存」した画像と、' : ''}「バイクの図を保存」した画像も添付して送る
+                </li>
+                <li>返ってきた答え(<code>{'{'}</code> から <code>{'}'}</code> まで。まわりの文ごとでもよい)を、下の「パーツ定義」の欄に貼る</li>
+                <li>直したいときは、同じチャットで「もっと短く」などと頼み、新しい答えを貼り直す。今の案の図を見せたいときは、もう一度「バイクの図を保存」して添付する</li>
+              </ol>
+            )}
+            {!data?.ai && <p className="note">claude.ai の無料プラン・有料プランの範囲で使えるので、このアプリ側でお金はかかりません。</p>}
+            <div className="row-end wrap">
+              {sel.has_image && <button type="button" className="btn" onClick={() => download(api.admin.requests.imageUrl(sel.id), `request-${sel.id}-ref`)}>参考画像を保存</button>}
+              <button type="button" className="btn" disabled={!catalog} onClick={() => void saveViews()}>バイクの図を保存</button>
+              <button type="button" className={data?.ai ? 'btn' : 'btn primary'} disabled={!!busy} onClick={() => void copyPrompt()}>{busy === 'copy' ? 'コピー中…' : '指示文をコピー'}</button>
             </div>
+            {manual && <textarea className="text mono" rows={6} readOnly value={manual} onFocus={(e) => e.currentTarget.select()} aria-label="指示文" />}
+            {data?.ai && (
+              <>
+                <label className="field">
+                  <span>AI への指示(なくてもよい。作り直すときは直してほしい点を書く)</span>
+                  <textarea id="req-instruction" className="text" rows={3} maxLength={1000} placeholder="例: もっと短く。先端を銀色に。" value={instruction} onChange={(e) => setInstruction(e.target.value)} />
+                </label>
+                <div className="row-end">
+                  <button type="button" className="btn primary" disabled={!!busy || !catalog} onClick={() => void generate()}>
+                    {busy === 'ai' ? 'AI が作っています…(数分かかることがあります)' : def ? 'この案を直して作り直す(有料)' : 'AIで作る(有料)'}
+                  </button>
+                </div>
+              </>
+            )}
             <label className="field">
-              <span>パーツ定義(JSON)。AI の答えがここに入ります。手で直したり、claude.ai の答えを貼ったりもできます</span>
-              <textarea id="req-json" className="text mono" rows={8} spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} onBlur={normalize} />
+              <span>パーツ定義(JSON)。AI の答えを貼るか、「AIで作る」の結果がここに入ります。手で直すこともできます</span>
+              <textarea id="req-json" className="text mono" rows={8} spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} />
             </label>
-            {memo && <p className="note">AI のメモ: {memo}</p>}
+            {(parsed?.memo ?? memo) && <p className="note">AI のメモ: {parsed?.memo ?? memo}</p>}
             {parsed && <CheckTable groups={PART_CHECKS} errors={errors} fileError={parsed.error} />}
           </section>
         )}

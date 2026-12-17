@@ -10,7 +10,7 @@ import type { Spec } from '../../web/src/catalog/types';
 import { addPart, idsOf, listVehicles, loadCatalog, readSpec, saveCatalog, vehicleRow, writeSpec } from './catalogRepo';
 import { exec, one, rows, tx, type Db } from './db';
 import { HttpError, badRequest, notFound } from './errors';
-import { AiError, buildPrompt, SYSTEM_PROMPT, type PartAi, type ViewImage } from './partAi';
+import { AiError, buildChatPrompt, type PartAi, type ViewImage } from './partAi';
 import { createRequest, getRequest, listOwnRequests, listRequests, markDone, requestImage, requestInput, updateRequest } from './partRequests';
 
 declare module 'express-session' {
@@ -235,12 +235,12 @@ export function createApp({ db, sessionSecret, cookieSecure = false, staticDir, 
     if (!img) throw notFound('画像がありません');
     res.type(img.type).set('Cache-Control', 'private, max-age=3600').send(img.bytes);
   });
-  /** AI に渡す指示文(API キーがないとき、コピーして claude.ai などで使う) */
+  /** AI に渡す指示文(API キーがないとき、コピーして claude.ai などに貼る。お金はかからない) */
   app.get('/api/admin/part-requests/:id/prompt', requireAdmin, async (req, res) => {
     const { request, input } = await requestInput(db, idParam(req, '申請'));
     const catalog = await loadCatalog(db, request.vehicle_code);
     if (!catalog) throw notFound('車両が登録されていません');
-    res.json({ system: SYSTEM_PROMPT, prompt: buildPrompt(catalog, input) });
+    res.json({ text: buildChatPrompt(catalog, input) });
   });
   app.post('/api/admin/part-requests/:id/generate', requireAdmin, async (req, res) => {
     if (!ai) throw new HttpError(503, 'AI_UNAVAILABLE', 'AI が設定されていません。server の .env に ANTHROPIC_API_KEY を書いて、サーバーを起動し直してください。');

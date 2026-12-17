@@ -11,7 +11,8 @@ import { BUILTIN, buildVehicle } from '../../web/src/catalog/fromCatalog';
 import { totalPrice } from '../../web/src/logic/price';
 import { createApp } from '../src/app';
 import { syncBuiltinParts, upgradeSchema } from '../src/catalogRepo';
-import { toDefinition, type PartAi, type GenerateOptions, type RequestInput } from '../src/partAi';
+import { type PartAi, type GenerateOptions, type RequestInput } from '../src/partAi';
+import { toDefinition } from '../../web/src/catalog/aiAnswer';
 import { validatePartDefinition } from '../../web/src/catalog/definition';
 import { config } from '../src/config';
 import { createPool, exec, type Db } from '../src/db';
@@ -249,8 +250,9 @@ describe.skipIf(!reachable)('API', () => {
       const img = await admin.get(`/api/admin/part-requests/${created.id}/image`).expect(200);
       expect(img.headers['content-type']).toBe('image/png');
       const prompt = (await admin.get(`/api/admin/part-requests/${created.id}/prompt`).expect(200)).body;
-      expect(prompt.prompt).toContain('短いアップマフラー');
-      expect(prompt.prompt).toContain('<g data-part="exhaust">');
+      expect(prompt.text).toContain('短いアップマフラー');
+      expect(prompt.text).toContain('<g data-part="exhaust">');
+      expect(prompt.text).toContain('slot_code, slot_name, code');
 
       const gen = (await admin.post(`/api/admin/part-requests/${created.id}/generate`)
         .send({ instruction: 'もっと短く', images: [{ label: '今の図(右側面)', data: PNG }] }).expect(200)).body;

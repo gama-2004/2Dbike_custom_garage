@@ -4,7 +4,8 @@
  * - ないときも、同じ指示文(プロンプト)を管理画面でコピーして、claude.ai などに貼って使える
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { RE, validatePartDefinition, type CatalogJson, type PartDefinition } from '../../web/src/catalog/definition';
+import { ANSWER_KEYS, toDefinition, type AiAnswer } from '../../web/src/catalog/aiAnswer';
+import { validatePartDefinition, type CatalogJson, type PartDefinition } from '../../web/src/catalog/definition';
 import { buildVehicle } from '../../web/src/catalog/fromCatalog';
 import type { Spec, Vehicle } from '../../web/src/catalog/types';
 
@@ -55,22 +56,9 @@ const ANSWER_SCHEMA = {
     svg_rear: { type: 'string', description: '背面の描画データ。なしは空文字' },
     memo: { type: 'string', description: '管理者へのメモ(日本語)' },
   },
-  required: ['slot_code', 'slot_name', 'code', 'name', 'weight_diff_kg', 'price_yen', 'svg', 'svg_front', 'svg_rear', 'memo'],
+  required: ANSWER_KEYS,
   additionalProperties: false,
 } as const;
-
-interface Answer {
-  slot_code: string;
-  slot_name: string;
-  code: string;
-  name: string;
-  weight_diff_kg: number;
-  price_yen: number;
-  svg: string;
-  svg_front: string;
-  svg_rear: string;
-  memo: string;
-}
 
 export const SYSTEM_PROMPT = `あなたは、バイクの見た目を組み替える Web アプリ「2Dカスタムガレージ」のパーツ職人です。
 利用者から届いた申請(文と参考画像)をもとに、バイクの図に重ねて描くパーツを1つ作ります。
@@ -169,27 +157,22 @@ export function buildPrompt(catalog: CatalogJson, req: RequestInput, opts: Gener
   return lines.join('\n');
 }
 
-/** AI の答えを、パーツ定義ファイルの形にする。パーツコードが重なるときは番号を付ける */
-export function toDefinition(catalog: CatalogJson, a: Answer): PartDefinition {
-  const slot = catalog.slots.find((s) => s.code === a.slot_code);
-  const base = RE.code.test(a.code) ? a.code : `ai${Date.now().toString(36)}`.slice(0, 20);
-  let code = base;
-  for (let i = 2; slot?.parts.some((p) => p.code === code); i++) code = `${base.slice(0, 18)}${i}`;
-  return {
-    slot: slot ? { code: a.slot_code } : { code: a.slot_code, name: a.slot_name },
-    part: {
-      code,
-      name: a.name.trim().slice(0, 50),
-      weight_diff_kg: Math.round(a.weight_diff_kg * 10) / 10,
-      price_yen: Number.isInteger(a.price_yen) && a.price_yen >= 0 ? a.price_yen : null,
-      svg: a.svg,
-      ...(a.svg_front.trim() ? { svg_front: a.svg_front } : {}),
-      ...(a.svg_rear.trim() ? { svg_rear: a.svg_rear } : {}),
-    },
-  };
-}
-
 export class AiError extends Error {}
+
+/** claude.ai などにそのまま貼る指示文(API キーなしで、お金をかけずに作るとき) */
+export function buildChatPrompt(catalog: CatalogJson, req: RequestInput): string {
+  return [
+    SYSTEM_PROMPT,
+    '---',
+    buildPrompt(catalog, req),
+    '---',
+    `# 答え方
+- 参考画像やバイクの図(PNG)が添付されていれば、それも見て形や位置を合わせてください。
+- 答えは、次の項目を持つ JSON を1つだけ、\`\`\`json のコードブロックで返してください: ${ANSWER_KEYS.join(', ')}
+- weight_diff_kg と price_yen は数、ほかは文字列です。svg の中の " は \\" のようにエスケープしてください。
+- 直してほしいと頼まれたら、直した JSON 全体をもう一度返してください。`,
+  ].join('\n\n');
+}
 
 /** パーツを作る AI。テストでは差し替える */
 export interface PartAi {
@@ -247,9 +230,9 @@ export function claudePartAi(model = process.env.AI_MODEL || 'claude-opus-5-5'):
       if (msg.stop_reason === 'refusal') throw new AiError('AI がこの申請からパーツを作れませんでした。申請の内容を確かめて、見送るか、指示を変えてください');
       if (msg.stop_reason === 'max_tokens') throw new AiError('AI の答えが長すぎて途中で切れました。指示で「もっと簡単な形で」と伝えて作り直してください');
       const text = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      let answer: Answer;
+      let answer: AiAnswer;
       try {
-        answer = JSON.parse(text) as Answer;
+        answer = JSON.parse(text) as AiAnswer;
       } catch {
         throw new AiError('AI の答えを読み取れませんでした。もう一度お試しください');
       }

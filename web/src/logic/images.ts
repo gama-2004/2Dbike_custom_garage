@@ -42,3 +42,60 @@ export async function svgToPng(inner: string): Promise<string> {
     URL.revokeObjectURL(url);
   }
 }
+
+/** いくつかの図を縦に並べた1枚の PNG(claude.ai に添付するとき、1枚で済むように) */
+export async function sheetPng(items: { label: string; inner: string }[]): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 800;
+  canvas.height = 440 * items.length;
+  const ctx = canvas.getContext('2d')!;
+  for (const [i, it] of items.entries()) {
+    const img = await loadImage(await svgToPng(it.inner));
+    ctx.drawImage(img, 0, 440 * i);
+    ctx.fillStyle = '#16202e';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(it.label, 16, 440 * i + 30);
+    if (i > 0) ctx.fillRect(0, 440 * i, 800, 2);
+  }
+  return canvas.toDataURL('image/png');
+}
+
+/** data URL や URL を、ファイルとして保存させる */
+export function download(href: string, name: string) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/**
+ * 文字をクリップボードにコピーする。http で開いた画面(ほかの PC から IP アドレスで開いたとき)では
+ * navigator.clipboard が使えないので、昔ながらの方法も試す。どちらもだめなら false
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* 下の方法を試す */
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}

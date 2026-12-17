@@ -115,7 +115,7 @@ export const api = {
     requests: {
       list: (status?: string) => req<{ ai: { model: string } | null; requests: PartRequest[] }>(`/admin/part-requests${status ? `?status=${status}` : ''}`),
       imageUrl: (id: number) => `${BASE}/api/admin/part-requests/${id}/image`,
-      prompt: (id: number) => req<{ system: string; prompt: string }>(`/admin/part-requests/${id}/prompt`),
+      prompt: (id: number) => req<{ text: string }>(`/admin/part-requests/${id}/prompt`),
       // AI は数分かかることがある
       generate: (id: number, body: { instruction?: string; previous?: PartDefinition; images?: { label: string; data: string }[] }) =>
         req<GeneratedPart>(`/admin/part-requests/${id}/generate`, { method: 'POST', json: body, timeout: 15 * 60 * 1000 }),
